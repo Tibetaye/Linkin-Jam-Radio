@@ -4,6 +4,8 @@ import { db } from "@/lib/db";
 import { createSession, currentStaff, verifyPassword } from "@/lib/auth";
 import { COMPANY } from "@/lib/company";
 
+export const dynamic = "force-dynamic";
+
 async function login(formData: FormData) {
   "use server";
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
@@ -18,6 +20,7 @@ async function login(formData: FormData) {
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
   if (await currentStaff()) redirect("/");
+  if ((await db.staff.count()) === 0) redirect("/setup");
   const { error } = await searchParams;
   return (
     <main className="flex min-h-screen items-center justify-center p-6">
