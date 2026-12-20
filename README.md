@@ -1,36 +1,43 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Linkin’ Jam partner office
 
-## Getting Started
+The first part of the Mastawosha Multimedia & Promotion app (phase 1 of the plan): partners, contracts, the ad-slot
+calendar for the three weekly shows, the airing log, invoices in ETB with 15% VAT, and the partner message queue.
 
-First, run the development server:
+## What it does
+
+- **Partners**: profile, contacts (with WhatsApp / SMS / email preferences), legal and tax details, brand guidance.
+- **Contracts**: three pricing models (per spot, package, monthly), shows covered, spots per week, payment terms.
+- **Ad calendar**: Tuesday (entertainment and culture), Thursday (general knowledge) and Saturday (news analysis);
+  4 breaks per show with up to 3 sixty-second spots each, 36 slots a week. Book by hand or automatically per contract,
+  then mark each spot aired or missed.
+- **Invoices**: built from the contract and the airing log (missed spots are never billed), numbered INV-YYYY-0001,
+  printable on the Linkin’ Jam letterhead with Gregorian and Ethiopian dates, with payments recorded against them.
+- **Messages**: airing notices, package-low alerts and invoice notices are created automatically for each contact.
+  They stay “pending” until WhatsApp, SMS and email sending are connected (phase 5).
+- **Staff**: logins with roles (admin, producer, sales, finance).
+
+## Run it on a computer
+
+Needs Node.js 20 or newer.
 
 ```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+npm install
+cp .env.example .env          # then set SESSION_SECRET to a long random string
+npm run db:setup              # creates the database and prints the first admin login
+npm run build
+npm start                     # open http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+To try it with sample data: `npm run seed:demo` (adds 3 partners marked “(demo)”; delete them before real use).
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Set `ADMIN_EMAIL` and `ADMIN_PASSWORD` before `npm run db:setup` to choose the first login yourself.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Company details
 
-## Learn More
+Logo and letterhead details are in `public/logo.png` and `lib/company.ts`. Add the company TIN and VAT number there so
+they print on invoices.
 
-To learn more about Next.js, take a look at the following resources:
+## Notes for hosting
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+The database is SQLite (one file, `prisma/dev.db`), which suits running on one office computer or server. For cloud
+hosting, switch `provider` in `prisma/schema.prisma` to `postgresql` and point `DATABASE_URL` at the database.

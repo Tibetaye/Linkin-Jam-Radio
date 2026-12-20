@@ -1,0 +1,104 @@
+import { db } from "./db";
+import { addDays, todayIso, formatGregorian } from "./dates";
+import { vatOf } from "./money";
+import { SHOWS, type ShowCode } from "./shows";
+import { PRICING_LABELS } from "./contracts";
+
+async function nextInvoiceNumber(year: string) {
+  const count = await db.invoice.count({ where: { number: { startsWith: `INV-${year}-` } } });
+  return `INV-${year}-${String(count + 1).padStart(4, "0")}`;
+}
+
+type Line = { description: string; quantity: number; unitPrice: number; amount: number };
+
+// Builds an invoice for one contract and period from the contract terms and the airing log.
+// Per spot: every aired, not yet invoiced spot in the period. Package: the package price, once.
+// Monthly: the monthly fee for the period.
+export async function generateInvoice(contractId: string, periodStart: string, periodEnd: string) {
+  const contract = await db.contract.findUniqueOrThrow({ where: { id: contractId } });
+  const lines: Line[] = [];
+  let bookingIds: string[] = [];
+
+  if (contract.pricingModel === "PER_SPOT") {
+    const aired = await db.booking.findMany({
+      where: {
+        contractId,
+        status: "AIRED",
+        invoiceId: null,
+        airDate: { gte: periodStart, lte: periodEnd },
+      },
+      orderBy: { airDate: "asc" },
+    });
+    if (aired.length === 0) {
+      return { error: "No aired, uninvoiced spots in this period." } as const;
+    }
+    const byShow = new Map<string, number>();
+    for (const b of aired) byShow.set(b.show, (byShow.get(b.show) ?? 0) + 1);
+    for (const [show, qty] of byShow) {
+      lines.push({
+        description: `60-second spots aired on ${SHOWS[show as ShowCode].name}, ${formatGregorian(periodStart)} to ${formatGregorian(periodEnd)}`,
+        quantity: qty,
+        unitPrice: contract.ratePerSpot,
+        amount: qty * contract.ratePerSpot,
+      });
+    }
+    bookingIds = aired.map((b) => b.id);
+  } else if (contract.pricingModel === "PACKAGE") {
+    const existing = await db.invoice.count({ where: { contractId, kind: "PACKAGE" } });
+    if (existing > 0) return { error: "This package has already been invoiced." } as const;
+    lines.push({
+      description: `Advertising package: ${contract.packageSpots} spots of 60 seconds (${contract.title})`,
+      quantity: 1,
+      unitPrice: contract.packagePrice,
+      amount: contract.packagePrice,
+    });
+  } else {
+    lines.push({
+      description: `Monthly advertising fee, ${formatGregorian(periodStart)} to ${formatGregorian(periodEnd)} (${contract.spotsPerWeek} spots per week)`,
+      quantity: 1,
+      unitPrice: contract.monthlyFee,
+      amount: contract.monthlyFee,
+    });
+  }
+
+  const subtotal = lines.reduce((s, l) => s + l.amount, 0);
+  const vat = vatOf(subtotal);
+  const issueDate = todayIso();
+  const invoice = await db.$transaction(async (tx) => {
+    const number = await nextInvoiceNumber(issueDate.slice(0, 4));
+    const inv = await tx.invoice.create({
+      data: {
+        number,
+        partnerId: contract.partnerId,
+        contractId,
+        kind: contract.pricingModel,
+        issueDate,
+        dueDate: addDays(issueDate, contract.paymentTermsDays),
+        periodStart,
+        periodEnd,
+        subtotal,
+        vat,
+        total: subtotal + vat,
+        lines: { create: lines },
+      },
+    });
+    if (bookingIds.length) {
+      await tx.booking.updateMany({ where: { id: { in: bookingIds } }, data: { invoiceId: inv.id } });
+    }
+    return inv;
+  });
+  return { invoice } as const;
+}
+
+export function invoiceState(
+  inv: { status: string; dueDate: string; total: number },
+  paid: number,
+  today = todayIso(),
+) {
+  if (paid >= inv.total) return "PAID";
+  if (inv.status === "DRAFT") return "DRAFT";
+  if (inv.dueDate < today) return "OVERDUE";
+  return paid > 0 ? "PART PAID" : "SENT";
+}
+
+export { PRICING_LABELS };

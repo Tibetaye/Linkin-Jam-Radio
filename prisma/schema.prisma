@@ -1,0 +1,156 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Staff who log in to the app. role: ADMIN | PRODUCER | SALES | FINANCE
+model Staff {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         String   @default("ADMIN")
+  createdAt    DateTime @default(now())
+}
+
+model Partner {
+  id            String   @id @default(cuid())
+  name          String
+  nameAm        String?
+  sector        String?
+  address       String?
+  website       String?
+  preferredLang String   @default("am") // am | en
+  tin           String?
+  vatNumber     String?
+  tradeLicense  String?
+  tradeLicenseExpiry String?
+  pronunciation String?  // how to say the brand name on air
+  approvedClaims String?
+  wordsToAvoid  String?
+  notes         String?
+  createdAt     DateTime @default(now())
+  contacts      Contact[]
+  contracts     Contract[]
+  bookings      Booking[]
+  invoices      Invoice[]
+  messages      Message[]
+}
+
+model Contact {
+  id               String  @id @default(cuid())
+  partnerId        String
+  partner          Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  name             String
+  role             String?
+  phone            String?
+  whatsapp         String?
+  email            String?
+  channels         String  @default("whatsapp,email") // comma list of whatsapp, sms, email
+  receivesInvoices Boolean @default(true)
+  receivesAirings  Boolean @default(true)
+}
+
+// pricingModel: PER_SPOT | PACKAGE | MONTHLY. Money is stored in santim (1 ETB = 100 santim), excluding VAT.
+model Contract {
+  id               String   @id @default(cuid())
+  partnerId        String
+  partner          Partner  @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  title            String
+  startDate        String   // YYYY-MM-DD
+  endDate          String   // YYYY-MM-DD
+  pricingModel     String
+  shows            String   @default("SAT,TUE,THU")
+  spotsPerWeek     Int      @default(3)
+  ratePerSpot      Int      @default(0)
+  packageSpots     Int      @default(0)
+  packagePrice     Int      @default(0)
+  monthlyFee       Int      @default(0)
+  paymentTermsDays Int      @default(15)
+  notes            String?
+  createdAt        DateTime @default(now())
+  bookings         Booking[]
+  invoices         Invoice[]
+}
+
+// One 60-second spot in one ad break. status: BOOKED | AIRED | MISSED
+model Booking {
+  id         String   @id @default(cuid())
+  partnerId  String
+  partner    Partner  @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  contractId String
+  contract   Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  airDate    String   // YYYY-MM-DD
+  show       String   // SAT | TUE | THU
+  breakNo    Int      // 1-4
+  position   Int      // 1-3
+  adTitle    String?
+  status     String   @default("BOOKED")
+  airedTime  String?  // HH:MM
+  invoiceId  String?
+  invoice    Invoice? @relation(fields: [invoiceId], references: [id])
+  createdAt  DateTime @default(now())
+
+  @@unique([airDate, breakNo, position])
+}
+
+// status: DRAFT | SENT | PAID (overdue is computed from dueDate)
+model Invoice {
+  id          String   @id @default(cuid())
+  number      String   @unique
+  partnerId   String
+  partner     Partner  @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  contractId  String
+  contract    Contract @relation(fields: [contractId], references: [id], onDelete: Cascade)
+  kind        String   // PER_SPOT | PACKAGE | MONTHLY
+  issueDate   String
+  dueDate     String
+  periodStart String
+  periodEnd   String
+  subtotal    Int
+  vat         Int
+  total       Int
+  status      String   @default("DRAFT")
+  createdAt   DateTime @default(now())
+  lines       InvoiceLine[]
+  payments    Payment[]
+  bookings    Booking[]
+}
+
+model InvoiceLine {
+  id          String  @id @default(cuid())
+  invoiceId   String
+  invoice     Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  description String
+  quantity    Int
+  unitPrice   Int
+  amount      Int
+}
+
+model Payment {
+  id        String  @id @default(cuid())
+  invoiceId String
+  invoice   Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  amount    Int
+  date      String
+  method    String  // CASH | BANK | TELEBIRR | CHAPA | CHEQUE
+  reference String?
+  createdAt DateTime @default(now())
+}
+
+// Outgoing partner messages. status: PENDING (no provider connected yet) | SENT | FAILED
+model Message {
+  id        String   @id @default(cuid())
+  partnerId String
+  partner   Partner  @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  channel   String   // WHATSAPP | SMS | EMAIL
+  to        String
+  kind      String   // AIRED | INVOICE | RENEWAL | PACKAGE_LOW
+  body      String
+  status    String   @default("PENDING")
+  createdAt DateTime @default(now())
+}
