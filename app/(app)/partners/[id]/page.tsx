@@ -28,6 +28,7 @@ export default async function PartnerPage({
       invoices: { include: { payments: true }, orderBy: { issueDate: "desc" } },
       bookings: { orderBy: [{ airDate: "desc" }, { breakNo: "asc" }], take: 20 },
       messages: { orderBy: { createdAt: "desc" }, take: 10 },
+      briefs: { orderBy: { createdAt: "desc" }, include: { scripts: { select: { status: true } } } },
     },
   });
   if (!p) notFound();
@@ -40,6 +41,28 @@ export default async function PartnerPage({
         action={<Link className="btn" href={`/contracts/new?partner=${p.id}`}>+ New contract</Link>}
       />
       {saved && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">Saved.</p>}
+
+      <section id="ads" className="card">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="font-semibold">Ads</h2>
+          <Link className="text-sm text-brand-dark hover:underline" href={`/ads/new?partner=${p.id}`}>+ New ad brief</Link>
+        </div>
+        {p.briefs.length === 0 ? (
+          <Empty>No ads yet.</Empty>
+        ) : (
+          <ul className="space-y-1 text-sm">
+            {p.briefs.map((b) => {
+              const approved = b.scripts.some((s) => s.status === "APPROVED");
+              return (
+                <li key={b.id} className="flex items-center justify-between gap-2">
+                  <Link className="font-medium hover:underline" href={`/ads/${b.id}`}>{b.title}</Link>
+                  {approved ? <Badge tone="green">Approved</Badge> : <Badge>{b.scripts.length} script options</Badge>}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
 
       <section id="contracts" className="card">
         <h2 className="mb-3 font-semibold">Contracts</h2>

@@ -1,0 +1,151 @@
+import "server-only";
+import Anthropic from "@anthropic-ai/sdk";
+import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { z } from "zod";
+import type { AdBrief, BriefFile, Partner } from "@prisma/client";
+import { COMPANY } from "../company";
+
+const Line = z.object({
+  speaker: z.string().describe("NARRATOR, or the exact name of one of the characters"),
+  text: z.string().describe("What is spoken, in Amharic (Ge'ez script). Numbers and phone numbers written the way they are said."),
+  cue: z.string().describe("Sound or music cue for the producer in English, or an empty string"),
+});
+
+const Character = z.object({
+  name: z.string().describe("Short Amharic or English name used in the speaker field"),
+  description: z.string().describe("Who they are and how they sound, in English"),
+  gender: z.enum(["female", "male"]),
+});
+
+const Option = z.object({
+  title: z.string().describe("Short English working title"),
+  style: z.enum(["DRAMA", "NARRATED"]),
+  characters: z.array(Character).describe("Empty for a narrated read; 2 or 3 for a drama, plus NARRATOR lines for the tag"),
+  lines: z.array(Line),
+  music_mood: z.enum(["upbeat", "warm", "festive", "calm", "dramatic", "traditional"]),
+  estimated_seconds: z.number().describe("Estimated spoken length in seconds when read at a natural radio pace"),
+  english_summary: z.string().describe("Two or three sentences in English explaining the idea, for staff who check the script"),
+});
+
+export const ScriptSet = z.object({ options: z.array(Option) });
+export type ScriptOption = z.infer<typeof Option>;
+
+const SYSTEM = `You are the head copywriter of ${COMPANY.name}, a media and promotion company in Hawassa, Ethiopia. You write 60-second Amharic radio advertisements that air during the "${COMPANY.program}" on ${COMPANY.station}.
+
+Rules for every script:
+- Write all spoken lines in natural, everyday Amharic (Ge'ez script) that listeners in Hawassa and Shashemene understand. Avoid stiff, translated-sounding phrasing.
+- The finished spot must be 60 seconds or less including music in and out, so the speech must fit in about 50 to 55 seconds at a natural pace. Be strict: a spot over 60 seconds cannot air.
+- Say the business name at least twice and end with a clear call to action that includes the contact details exactly as given (write phone numbers so they are read digit groups, as an announcer would say them).
+- Use only facts from the brief and attached documents. Never invent prices, discounts, awards, health claims or guarantees. If something is missing, write around it.
+- Respect the words-to-avoid list and the partner's pronunciation notes.
+- DRAMA: a short, lively scene with 2 or 3 named characters in an everyday Ethiopian setting, then a NARRATOR tag line with the business name and contact. NARRATED: one warm, professional announcer voice (speaker NARRATOR only) over music.
+- Put producer cues (music in, sound effects, music out) in the cue field in English, never in the spoken text.
+
+Write three clearly different creative options so staff can choose. Follow the requested style for all three unless the brief says "either", in which case write two dramas and one narrated read.`;
+
+function briefText(brief: AdBrief, partner: Partner) {
+  const rows: [string, string | null | undefined][] = [
+    ["Business", partner.name + (partner.nameAm ? ` (${partner.nameAm})` : "")],
+    ["Sector", partner.sector],
+    ["How to pronounce the name", partner.pronunciation],
+    ["Approved claims and slogans", partner.approvedClaims],
+    ["Words or claims to avoid", [partner.wordsToAvoid, brief.avoid].filter(Boolean).join("; ")],
+    ["Campaign", brief.title],
+    ["Main message", brief.message],
+    ["Offer", brief.offer],
+    ["Contact details to say on air", brief.contactLine],
+    ["Target listeners", brief.audience],
+    ["Tone", brief.tone],
+    ["Requested style", brief.style === "EITHER" ? "either" : brief.style],
+    ["Other notes", brief.notes],
+  ];
+  return rows
+    .filter(([, v]) => v && String(v).trim())
+    .map(([k, v]) => `${k}: ${v}`)
+    .join("\n");
+}
+
+export function aiConfigured() {
+  return Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN) || process.env.AI_MOCK === "1";
+}
+
+export async function writeScripts(
+  brief: AdBrief & { files: BriefFile[] },
+  partner: Partner,
+): Promise<{ options: ScriptOption[] } | { error: string }> {
+  if (process.env.AI_MOCK === "1") return { options: mockOptions(brief, partner) };
+
+  const content: Anthropic.Beta.BetaContentBlockParam[] = [];
+  for (const f of brief.files) {
+    const data = Buffer.from(f.data).toString("base64");
+    if (f.mime === "application/pdf") {
+      content.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data }, title: f.name });
+    } else if (["image/jpeg", "image/png", "image/gif", "image/webp"].includes(f.mime)) {
+      content.push({
+        type: "image",
+        source: { type: "base64", media_type: f.mime as "image/jpeg" | "image/png" | "image/gif" | "image/webp", data },
+      });
+    }
+  }
+  content.push({
+    type: "text",
+    text: `Here is the brief${brief.files.length ? " (the attached files are the partner's own material)" : ""}:\n\n${briefText(brief, partner)}\n\nWrite the three script options.`,
+  });
+
+  const client = new Anthropic();
+  try {
+    const response = await client.beta.messages.parse({
+      model: "claude-opus-5-5",
+      max_tokens: 16000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "high", format: betaZodOutputFormat(ScriptSet) },
+      system: SYSTEM,
+      messages: [{ role: "user", content }],
+    });
+    if (response.stop_reason === "refusal") {
+      return { error: "Claude declined to write this ad. Check the brief for claims that might be unsafe, then try again." };
+    }
+    if (response.stop_reason === "max_tokens" || !response.parsed_output) {
+      return { error: "The scripts came back incomplete. Please try again." };
+    }
+    return { options: response.parsed_output.options.slice(0, 3) };
+  } catch (e) {
+    if (e instanceof Anthropic.AuthenticationError) return { error: "The Anthropic API key is missing or wrong." };
+    if (e instanceof Anthropic.RateLimitError) return { error: "Too many requests right now. Wait a minute and try again." };
+    if (e instanceof Anthropic.APIError) return { error: `Claude API error (${e.status ?? "network"}). Please try again.` };
+    throw e;
+  }
+}
+
+// Development-only stand-in, used when AI_MOCK=1 so the app can be tried without an API key.
+function mockOptions(brief: AdBrief, partner: Partner): ScriptOption[] {
+  const name = partner.nameAm || partner.name;
+  const contact = brief.contactLine || "";
+  return [1, 2, 3].map((n) => ({
+    title: `Sample option ${n} (test mode)`,
+    style: n === 3 ? "NARRATED" : "DRAMA",
+    characters:
+      n === 3
+        ? []
+        : [
+            { name: "ሰላም", description: "A cheerful young mother", gender: "female" as const },
+            { name: "ዳዊት", description: "Her friendly neighbour", gender: "male" as const },
+          ],
+    lines:
+      n === 3
+        ? [
+            { speaker: "NARRATOR", text: `ውድ አድማጮች፣ ${name} ለእናንተ አዲስ ዜና ይዞ መጥቷል።`, cue: "Music in, warm" },
+            { speaker: "NARRATOR", text: `${brief.message}`, cue: "" },
+            { speaker: "NARRATOR", text: `${name}። ${contact}`, cue: "Music out" },
+          ]
+        : [
+            { speaker: "ሰላም", text: `ዳዊት፣ ${name}ን ሰምተሃል?`, cue: "Street sounds" },
+            { speaker: "ዳዊት", text: `አዎ! ${brief.message}`, cue: "" },
+            { speaker: "NARRATOR", text: `${name}። ${contact}`, cue: "Music up and out" },
+          ],
+    music_mood: n === 3 ? "warm" : "upbeat",
+    estimated_seconds: 30,
+    english_summary: "Test-mode sample so the screens can be tried without an API key. Real scripts are written by Claude.",
+  }));
+}

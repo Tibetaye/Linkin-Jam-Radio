@@ -15,6 +15,11 @@ calendar for the three weekly shows, the airing log, invoices in ETB with 15% VA
 - **Messages**: airing notices, package-low alerts and invoice notices are created automatically for each contact.
   They stay “pending” until WhatsApp, SMS and email sending are connected (phase 5).
 - **Staff**: logins with roles (admin, producer, sales, finance).
+- **Ad studio**: a brief per ad (message, offer, contact line, brochure or photos), three 1-minute Amharic script
+  options written by Claude (drama or narrated, never inventing prices or claims), a line editor, voices from
+  ElevenLabs (your actors' cloned voices with consent, or stock voices), background music by mood, mixing in the
+  browser to an MP3 that can't be saved over 60 seconds, and a partner approval link that needs no login.
+  Needs `ANTHROPIC_API_KEY` and `ELEVENLABS_API_KEY` in Vercel's environment variables. `AI_MOCK=1` tries it for free.
 
 ## Put it online (Vercel with a Neon database)
 

@@ -1,0 +1,88 @@
+import Link from "next/link";
+import { db } from "@/lib/db";
+import { Badge, Empty, PageHeader } from "@/components/ui";
+import { aiConfigured } from "@/lib/ai/scriptWriter";
+import { ttsConfigured } from "@/lib/ai/voices";
+import { SCRIPT_STATUS, STYLE_LABEL } from "./status";
+
+export const dynamic = "force-dynamic";
+
+export default async function AdsPage() {
+  const [briefs, voiceCount, musicCount] = await Promise.all([
+    db.adBrief.findMany({
+      orderBy: { createdAt: "desc" },
+      include: { partner: true, scripts: { select: { status: true, audio: { select: { id: true } } } } },
+    }),
+    db.voice.count({ where: { active: true } }),
+    db.musicTrack.count(),
+  ]);
+  const testMode = process.env.AI_MOCK === "1";
+  return (
+    <div className="max-w-5xl space-y-6">
+      <PageHeader
+        title="Ad studio"
+        am="የማስታወቂያ ስቱዲዮ"
+        action={<Link className="btn" href="/ads/new">+ New ad brief</Link>}
+      />
+      {testMode && (
+        <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+          Test mode is on: scripts are samples and voices are a hum, so you can try every step without paying for Claude or ElevenLabs.
+        </p>
+      )}
+      {!testMode && (!aiConfigured() || !ttsConfigured()) && (
+        <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
+          {!aiConfigured() && "Script writing needs ANTHROPIC_API_KEY. "}
+          {!ttsConfigured() && "Voices need ELEVENLABS_API_KEY. "}
+          Add them in your hosting settings (Vercel → Settings → Environment Variables), never in chat.
+        </p>
+      )}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Link href="/ads/voices" className="card hover:ring-2 hover:ring-brand/30">
+          <p className="font-semibold">Voices <span className="text-sm font-normal text-brand-dark">ድምጾች</span></p>
+          <p className="text-sm text-slate-500">{voiceCount} active. Add your voice actors’ cloned voices and stock voices.</p>
+        </Link>
+        <Link href="/ads/music" className="card hover:ring-2 hover:ring-brand/30">
+          <p className="font-semibold">Music <span className="text-sm font-normal text-brand-dark">ሙዚቃ</span></p>
+          <p className="text-sm text-slate-500">{musicCount} tracks. Upload licensed background music by mood.</p>
+        </Link>
+      </div>
+      <section className="card">
+        <h2 className="mb-3 font-semibold">Ad briefs</h2>
+        {briefs.length === 0 ? (
+          <Empty>No briefs yet. Start with “New ad brief”: tell the studio about the partner’s offer and Claude writes three 1-minute scripts.</Empty>
+        ) : (
+          <table className="table">
+            <thead>
+              <tr><th>Ad</th><th>Partner</th><th>Style</th><th>Scripts</th><th>Progress</th></tr>
+            </thead>
+            <tbody>
+              {briefs.map((b) => {
+                const approved = b.scripts.find((s) => s.status === "APPROVED");
+                const sent = b.scripts.find((s) => s.status === "SENT");
+                const changes = b.scripts.find((s) => s.status === "CHANGES");
+                const st = approved ? "APPROVED" : changes ? "CHANGES" : sent ? "SENT" : null;
+                return (
+                  <tr key={b.id}>
+                    <td><Link className="font-medium hover:underline" href={`/ads/${b.id}`}>{b.title}</Link></td>
+                    <td>{b.partner.name}</td>
+                    <td>{STYLE_LABEL[b.style] ?? b.style}</td>
+                    <td>{b.scripts.length}</td>
+                    <td>
+                      {st ? (
+                        <Badge tone={SCRIPT_STATUS[st].tone}>{SCRIPT_STATUS[st].label}</Badge>
+                      ) : b.scripts.length ? (
+                        <Badge>Choosing a script</Badge>
+                      ) : (
+                        <Badge>Needs scripts</Badge>
+                      )}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        )}
+      </section>
+    </div>
+  );
+}

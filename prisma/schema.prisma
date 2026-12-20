@@ -42,6 +42,7 @@ model Partner {
   bookings      Booking[]
   invoices      Invoice[]
   messages      Message[]
+  briefs        AdBrief[]
 }
 
 model Contact {
@@ -155,5 +156,108 @@ model Message {
   kind      String   // AIRED | INVOICE | RENEWAL | PACKAGE_LOW
   body      String
   status    String   @default("PENDING")
+  createdAt DateTime @default(now())
+}
+
+// ---------- Ad studio ----------
+
+// What the partner wants to say in a 60-second spot. style: DRAMA | NARRATED
+model AdBrief {
+  id          String      @id @default(cuid())
+  partnerId   String
+  partner     Partner     @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  title       String
+  message     String      // the one thing listeners should remember
+  offer       String?
+  contactLine String?     // phone, address or landmark to say on air
+  audience    String?
+  tone        String?
+  style       String      @default("DRAMA")
+  avoid       String?
+  notes       String?
+  createdAt   DateTime    @default(now())
+  files       BriefFile[]
+  scripts     AdScript[]
+}
+
+// Brochures, price lists, photos uploaded with a brief (read by Claude when writing scripts)
+model BriefFile {
+  id        String  @id @default(cuid())
+  briefId   String
+  brief     AdBrief @relation(fields: [briefId], references: [id], onDelete: Cascade)
+  name      String
+  mime      String
+  data      Bytes
+}
+
+// One script option. lines: [{speaker, text, cue}], characters: [{name, description, gender}]
+// voiceMap: {speakerName: voiceId}. status: DRAFT | SENT | APPROVED | CHANGES
+model AdScript {
+  id            String      @id @default(cuid())
+  briefId       String
+  brief         AdBrief     @relation(fields: [briefId], references: [id], onDelete: Cascade)
+  option        Int
+  title         String
+  style         String
+  characters    Json
+  lines         Json
+  musicMood     String?
+  summaryEn     String?
+  estSeconds    Int         @default(0)
+  voiceMap      Json?
+  musicId       String?
+  status        String      @default("DRAFT")
+  approvalToken String      @unique @default(cuid())
+  feedback      String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  lineAudio     LineAudio[]
+  audio         AdAudio?
+}
+
+// Synthesised speech for one line of a script
+model LineAudio {
+  id        String   @id @default(cuid())
+  scriptId  String
+  script    AdScript @relation(fields: [scriptId], references: [id], onDelete: Cascade)
+  lineIndex Int
+  textHash  String   // the line text + voice it was made from, to know when to redo it
+  mime      String
+  data      Bytes
+
+  @@unique([scriptId, lineIndex])
+}
+
+// The finished, mixed spot (MP3)
+model AdAudio {
+  id         String   @id @default(cuid())
+  scriptId   String   @unique
+  script     AdScript @relation(fields: [scriptId], references: [id], onDelete: Cascade)
+  mime       String
+  data       Bytes
+  durationMs Int
+  createdAt  DateTime @default(now())
+}
+
+// Voices available for ads. kind: CLONED (your voice actors, with consent) | STOCK
+model Voice {
+  id            String   @id @default(cuid())
+  name          String
+  elevenVoiceId String
+  gender        String   @default("female")
+  kind          String   @default("STOCK")
+  consentNote   String?
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+}
+
+// Licensed background music. mood: e.g. upbeat, warm, festive, calm, dramatic
+model MusicTrack {
+  id        String   @id @default(cuid())
+  name      String
+  mood      String
+  licence   String?
+  mime      String
+  data      Bytes
   createdAt DateTime @default(now())
 }

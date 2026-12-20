@@ -1,6 +1,6 @@
 import { db } from "./db";
 
-type Kind = "AIRED" | "INVOICE" | "RENEWAL" | "PACKAGE_LOW";
+type Kind = "AIRED" | "INVOICE" | "RENEWAL" | "PACKAGE_LOW" | "APPROVAL";
 
 // Queues a message to every contact of a partner who wants this kind of message.
 // Sending is not connected yet: messages stay PENDING until WhatsApp, SMS and email
@@ -9,7 +9,7 @@ export async function queuePartnerMessage(partnerId: string, kind: Kind, body: s
   const contacts = await db.contact.findMany({ where: { partnerId } });
   const rows: { partnerId: string; channel: string; to: string; kind: string; body: string }[] = [];
   for (const c of contacts) {
-    if (kind === "AIRED" && !c.receivesAirings) continue;
+    if ((kind === "AIRED" || kind === "APPROVAL") && !c.receivesAirings) continue;
     if (kind === "INVOICE" && !c.receivesInvoices) continue;
     const channels = c.channels.split(",").map((s) => s.trim());
     if (channels.includes("whatsapp") && (c.whatsapp || c.phone)) {

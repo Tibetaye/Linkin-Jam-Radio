@@ -50,6 +50,12 @@ if (process.argv.includes("--demo")) {
       data: { partnerId: p.id, startDate: add(today, -30), endDate: add(today, 20), paymentTermsDays: 15, ...d.contract },
     });
   }
+  for (const v of [
+    { name: "Test voice, female (demo)", elevenVoiceId: "demo-female", gender: "female" },
+    { name: "Test voice, male (demo)", elevenVoiceId: "demo-male", gender: "male" },
+  ]) {
+    if (!(await db.voice.findFirst({ where: { name: v.name } }))) await db.voice.create({ data: { ...v, kind: "STOCK" } });
+  }
   console.log("Demo partners added. Use 'Book spots automatically' on each contract to fill the calendar.");
 }
 
