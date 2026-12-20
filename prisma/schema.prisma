@@ -2,12 +2,12 @@ generator client {
   provider = "prisma-client-js"
 }
 
-// Postgres (Supabase in production). DATABASE_URL is the pooled connection the app uses;
-// DIRECT_URL is the direct connection used only for migrations.
+// Postgres (Neon through Vercel, or Supabase). DATABASE_URL is the pooled connection the app uses;
+// DATABASE_URL_UNPOOLED is the direct connection used only for migrations.
 datasource db {
   provider  = "postgresql"
   url       = env("DATABASE_URL")
-  directUrl = env("DIRECT_URL")
+  directUrl = env("DATABASE_URL_UNPOOLED")
 }
 
 // Staff who log in to the app. role: ADMIN | PRODUCER | SALES | FINANCE

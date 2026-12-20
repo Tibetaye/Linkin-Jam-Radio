@@ -16,30 +16,29 @@ calendar for the three weekly shows, the airing log, invoices in ETB with 15% VA
   They stay “pending” until WhatsApp, SMS and email sending are connected (phase 5).
 - **Staff**: logins with roles (admin, producer, sales, finance).
 
-## Put it online (Supabase + Vercel)
+## Put it online (Vercel with a Neon database)
 
-1. **Supabase project.** In your Supabase organization, click *New project*, name it `linkin-jam`, choose a strong
-   database password (save it in a password manager), and pick the region closest to Ethiopia (for example
-   Frankfurt or another Europe / Middle East region).
-2. **Connection strings.** In the project, click *Connect* (top bar). Copy two strings and put your database password
-   in place of `[YOUR-PASSWORD]`:
-   - *Transaction pooler* (port 6543): this is `DATABASE_URL`. Add `?pgbouncer=true&connection_limit=1` to the end.
-   - *Session pooler* (port 5432): this is `DIRECT_URL`.
-3. **Vercel.** Sign in at vercel.com with GitHub, click *Add New > Project*, and import `Linkin-Jam-Radio`.
-   Before clicking *Deploy*, open *Environment Variables* and add:
-   - `DATABASE_URL` and `DIRECT_URL` from step 2
-   - `SESSION_SECRET`: any long random text (at least 32 characters)
-4. **Deploy.** Vercel builds the app and creates the database tables automatically.
-5. **First login.** Open the web address Vercel gives you. The first visit shows a one-time *Set up the admin login*
+1. **Import the code.** Sign in at vercel.com with GitHub, click *Add New > Project*, and import `Linkin-Jam-Radio`.
+   Under *Environment Variables* add `SESSION_SECRET`: any long random text (at least 32 characters).
+   Click *Deploy*. This first build fails because there is no database yet; that is expected.
+2. **Add the database.** In the Vercel project, open the *Storage* tab, choose *Neon* (Serverless Postgres),
+   pick the Free plan and a region near Ethiopia (for example Frankfurt), and connect it to this project.
+   Vercel adds `DATABASE_URL` and `DATABASE_URL_UNPOOLED` for you.
+3. **Deploy again.** Open *Deployments*, click the three dots on the latest one and choose *Redeploy*.
+   The build creates the database tables automatically.
+4. **First login.** Open the web address Vercel gives you. The first visit shows a one-time *Set up the admin login*
    page; create your admin account there, then add your 3 colleagues on the *Staff* page.
+
+Using Supabase instead: put its *Transaction pooler* string (add `?pgbouncer=true&connection_limit=1`) in
+`DATABASE_URL` and its *Session pooler* string in `DATABASE_URL_UNPOOLED`.
 
 ## Run it on a computer (for development)
 
-Needs Node.js 20 or newer and a Postgres database (a free Supabase project works).
+Needs Node.js 20 or newer and a Postgres database (a free Neon or Supabase database works).
 
 ```bash
 npm install
-cp .env.example .env          # fill in DATABASE_URL, DIRECT_URL and SESSION_SECRET
+cp .env.example .env          # fill in DATABASE_URL, DATABASE_URL_UNPOOLED and SESSION_SECRET
 npx prisma migrate deploy     # creates the tables
 npm run build
 npm start                     # open http://localhost:3000 and create the admin login
