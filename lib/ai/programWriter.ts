@@ -6,7 +6,7 @@ import { COMPANY } from "../company";
 import { SHOWS, type ShowCode } from "../shows";
 import { formatGregorian } from "../dates";
 import { formatEthiopian } from "../ethiopian";
-import { geminiConfigured, geminiStructured, geminiText } from "./gemini";
+import { geminiConfigured, geminiStructured } from "./gemini";
 import { feedsAsText, gatherFeeds, type FeedKind } from "./feeds";
 
 const claudeKey = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
@@ -54,18 +54,16 @@ function apiError(e: unknown): Fail {
 
 // ---------- 1. Research with web search (returns plain notes with links) ----------
 
-// Free route: instead of web search, read the outlets' own RSS feeds and let Gemini work from those.
+// Free route: instead of web search, read the outlets' own RSS feeds. The article list is handed
+// straight to the next step (one Gemini request instead of two), which keeps each step short.
 async function feedResearch(prompt: string, kind: FeedKind): Promise<string | Fail> {
-  const { items, outlets } = await gatherFeeds(kind);
+  const { items, outlets } = await gatherFeeds(kind, 7, 70);
   if (items.length < 5) return { error: "Could not read enough news feeds right now. Please try again in a few minutes." };
-  return geminiText(
-    HOUSE_RULES,
-    `${prompt}
+  return `${prompt}
 
-You cannot search the web. Instead, here are ${items.length} articles published in the past week by ${outlets.join(", ")}. Work only from these articles: do not add facts that are not in them, and give each story's outlet and exact link from the list.
+There is no web search. These are ${items.length} articles published in the past week by ${outlets.join(", ")}. Choose from these articles only: do not add facts that are not in them, and give each story's outlet and exact link from the list.
 
-${feedsAsText(items)}`,
-  );
+${feedsAsText(items)}`;
 }
 
 async function research(prompt: string, domains: string[] | null, maxSearches: number, kind: FeedKind = "news"): Promise<string | Fail> {

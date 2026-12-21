@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { writeTopicAnalysis } from "@/app/(app)/program/actions";
+import { runStep } from "./recover";
 
 export function RewriteButton({ date, position, label }: { date: string; position: number; label: string }) {
   const router = useRouter();
@@ -17,7 +18,11 @@ export function RewriteButton({ date, position, label }: { date: string; positio
         onClick={async () => {
           setBusy(true);
           setError(null);
-          const r = await writeTopicAnalysis(date, position).catch((e) => ({ ok: false as const, error: String(e) }));
+          const r = await runStep(
+            date,
+            () => writeTopicAnalysis(date, position),
+            (p, t) => p.some((x) => x.position === position && x.hasScript && x.updatedAt >= t),
+          );
           if (!r.ok) setError(r.error);
           setBusy(false);
           router.refresh();

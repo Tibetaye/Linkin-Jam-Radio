@@ -96,40 +96,8 @@ export async function geminiStructured<T extends z.ZodType>(
   }
 }
 
-// Research with Google Search. Returns notes with links.
-export async function geminiResearch(system: string, prompt: string, domains: string[] | null): Promise<string | Fail> {
-  const restrict = domains ? `\n\nUse only these sources: ${domains.join(", ")}. Give the link for every story.` : "";
-  try {
-    const res = await withModels((model) => client().models.generateContent({
-      model,
-      contents: prompt + restrict,
-      config: { systemInstruction: system, tools: [{ googleSearch: {} }] },
-    }));
-    const text = res.text?.trim();
-    const links = (res.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [])
-      .map((c) => (c.web?.uri ? `- ${c.web.title ?? "source"}: ${c.web.uri}` : ""))
-      .filter(Boolean);
-    if (!text) return { error: "The search came back empty. Please try again." };
-    return links.length ? `${text}\n\nSources found:\n${links.join("\n")}` : text;
-  } catch (e) {
-    return geminiError(e);
-  }
-}
-
 function jsonSchema(schema: z.ZodType) {
   const { $schema: _drop, ...rest } = z.toJSONSchema(schema, { target: "draft-7" }) as Record<string, unknown>;
   void _drop;
   return rest;
-}
-
-// Plain text answer, no tools (the free plan includes this).
-export async function geminiText(system: string, prompt: string): Promise<string | Fail> {
-  try {
-    const res = await withModels((model) =>
-      client().models.generateContent({ model, contents: prompt, config: { systemInstruction: system, maxOutputTokens: 16000 } }),
-    );
-    return res.text?.trim() || { error: "Gemini sent back an empty answer. Please try again." };
-  } catch (e) {
-    return geminiError(e);
-  }
 }

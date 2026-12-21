@@ -44,6 +44,13 @@ export async function prepareTopics(show: ShowCode): Promise<Result<{ date: stri
   return { ok: true, date, count: res.topics.length };
 }
 
+// Used by the page to recover when a phone drops a long request: the work may still finish on the server.
+export async function programProgress(date: string) {
+  await requireStaff();
+  const ep = await db.episode.findUnique({ where: { airDate: date }, include: { topics: { orderBy: { position: "asc" } } } });
+  return (ep?.topics ?? []).map((t) => ({ position: t.position, updatedAt: t.updatedAt.getTime(), hasScript: Boolean(t.script) }));
+}
+
 // Step 2: write the Amharic analysis for one topic.
 export async function writeTopicAnalysis(date: string, position: number): Promise<Result<object>> {
   await requireStaff();
