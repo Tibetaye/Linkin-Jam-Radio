@@ -68,7 +68,7 @@ export async function GET(req: Request) {
     const key = `healthProgram${show}`;
     const cached = await db.appSetting.findUnique({ where: { key } });
     const c = cached ? (JSON.parse(cached.value) as { at: number; result: unknown }) : null;
-    if (c && Date.now() - c.at < 600_000) program = c.result;
+    if (c && Date.now() - c.at < (c.result === "running" ? 330_000 : 60_000)) program = c.result;
     else {
       await db.appSetting.upsert({ where: { key }, create: { key, value: JSON.stringify({ at: Date.now(), result: "running" }) }, update: { value: JSON.stringify({ at: Date.now(), result: "running" }) } });
       const t0 = Date.now();

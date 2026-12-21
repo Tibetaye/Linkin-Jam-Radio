@@ -11,8 +11,11 @@ const MODELS = () => [process.env.GEMINI_MODEL || "gemini-flash-latest", "gemini
 // Runs a request, retrying once on a busy answer and then trying the next model.
 async function withModels<T>(run: (model: string) => Promise<T>): Promise<T> {
   let last: unknown;
+  const start = Date.now();
   for (const model of MODELS()) {
     for (let attempt = 0; attempt < 2; attempt++) {
+      // Stay inside the server's 5-minute limit: no new try after 3 minutes.
+      if (Date.now() - start > 180_000) throw last;
       try {
         return await run(model);
       } catch (e) {
@@ -62,8 +65,8 @@ function geminiError(e: unknown): Fail {
 }
 
 function client() {
-  // Give up on a single request after 100 seconds, so one slow answer cannot use up the whole step.
-  return new GoogleGenAI({ apiKey: geminiKey(), apiVersion: "v1beta", httpOptions: { timeout: 100_000 } });
+  // Give up on a single request after 90 seconds, so one slow answer cannot use up the whole step.
+  return new GoogleGenAI({ apiKey: geminiKey(), apiVersion: "v1beta", httpOptions: { timeout: 90_000 } });
 }
 
 // A file the partner supplied, passed to Gemini as-is (PDF, image) or as text.
