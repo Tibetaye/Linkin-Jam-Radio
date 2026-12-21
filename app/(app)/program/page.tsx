@@ -33,7 +33,7 @@ export default async function ProgramPage() {
       <PageHeader title="This week's programs" am="የሳምንቱ ፕሮግራሞች" />
       {!ai && (
         <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
-          The buttons need ANTHROPIC_API_KEY in your hosting settings (Vercel → Settings → Environment Variables), then a redeploy.
+          The buttons need a free GEMINI_API_KEY (from aistudio.google.com) in your hosting settings (Vercel → Settings → Environment Variables), then a redeploy.
         </p>
       )}
       {process.env.AI_MOCK === "1" && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Test mode is on: topics and scripts are samples.</p>}

@@ -69,11 +69,11 @@ export default async function BriefPage({
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <form action={generateScripts}>
             <input type="hidden" name="id" value={brief.id} />
-            <SubmitButton pending="Claude is writing… (up to 2 minutes)" disabled={!aiConfigured()}>
+            <SubmitButton pending="Writing… (up to 2 minutes)" disabled={!aiConfigured()}>
               {brief.scripts.length ? "Write another version" : "Write the script"}
             </SubmitButton>
           </form>
-          {!aiConfigured() && <span className="text-sm text-amber-800">Needs ANTHROPIC_API_KEY in the hosting settings.</span>}
+          {!aiConfigured() && <span className="text-sm text-amber-800">Needs a free GEMINI_API_KEY in the hosting settings.</span>}
           <form action={deleteBrief} className="ml-auto">
             <input type="hidden" name="id" value={brief.id} />
             <button className="btn-danger">Delete brief</button>

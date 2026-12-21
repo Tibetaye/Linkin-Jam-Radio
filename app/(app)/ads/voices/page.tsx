@@ -47,7 +47,7 @@ export default async function VoicesPage({ searchParams }: { searchParams: Promi
         </div>
         <form action={addVoice} className="grid gap-4 sm:grid-cols-2">
           <label className="block"><span className="label">Name</span><input name="name" className="input" required placeholder="e.g. Hana (warm female)" /></label>
-          <label className="block"><span className="label">ElevenLabs Voice ID</span><input name="elevenVoiceId" className="input" required /></label>
+          <label className="block"><span className="label">Voice ID (from ElevenLabs, or azure:am-ET-MekdesNeural / azure:am-ET-AmehaNeural for the free Azure voices)</span><input name="elevenVoiceId" className="input" required /></label>
           <label className="block">
             <span className="label">Gender</span>
             <select name="gender" className="input"><option value="female">Female</option><option value="male">Male</option></select>

@@ -16,7 +16,7 @@ export default async function NewBriefPage({ searchParams }: { searchParams: Pro
     <div className="max-w-3xl space-y-4">
       <PageHeader title="Upload partner information" am="የአጋር መረጃ ይጫኑ" />
       <Notice err={err} />
-      {!aiConfigured() && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Writing the script needs ANTHROPIC_API_KEY in the hosting settings.</p>}
+      {!aiConfigured() && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Writing the script needs a free GEMINI_API_KEY (from aistudio.google.com) in the hosting settings.</p>}
       <form action={createBrief} className="card space-y-4">
         <label className="block">
           <span className="label">Partner&apos;s detailed information: profile, brochure, price list, flyer or photos (PDF, Word, text or images, 4 MB in total)</span>
@@ -49,7 +49,7 @@ export default async function NewBriefPage({ searchParams }: { searchParams: Pro
             <select name="style" className="input" defaultValue="DRAMA">
               <option value="DRAMA">Drama with characters</option>
               <option value="NARRATED">Narrated read</option>
-              <option value="EITHER">Let Claude choose</option>
+              <option value="EITHER">Let the writer choose</option>
             </select>
           </label>
           <label className="block">

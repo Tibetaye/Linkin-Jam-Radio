@@ -6,6 +6,9 @@ import { COMPANY } from "../company";
 import { SHOWS, type ShowCode } from "../shows";
 import { formatGregorian } from "../dates";
 import { formatEthiopian } from "../ethiopian";
+import { geminiConfigured, geminiResearch, geminiStructured } from "./gemini";
+
+const claudeKey = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 
 const MODEL = "claude-opus-5-5";
 
@@ -30,7 +33,7 @@ Rules:
 - Health and legal topics: general information only, and advise listeners to see a professional.`;
 
 export function programAiConfigured() {
-  return Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN) || process.env.AI_MOCK === "1";
+  return claudeKey() || geminiConfigured() || process.env.AI_MOCK === "1";
 }
 
 const mock = () => process.env.AI_MOCK === "1";
@@ -51,6 +54,7 @@ function apiError(e: unknown): Fail {
 // ---------- 1. Research with web search (returns plain notes with links) ----------
 
 async function research(prompt: string, domains: string[] | null, maxSearches: number): Promise<string | Fail> {
+  if (!claudeKey()) return geminiResearch(HOUSE_RULES, prompt, domains);
   const client = new Anthropic();
   const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: prompt }];
   try {
@@ -91,6 +95,7 @@ async function research(prompt: string, domains: string[] | null, maxSearches: n
 // ---------- 2. Turn notes into structured data ----------
 
 async function structure<T extends z.ZodType>(schema: T, instruction: string, effort: "low" | "medium" | "high", maxTokens = 16000): Promise<z.infer<T> | Fail> {
+  if (!claudeKey()) return geminiStructured(schema, HOUSE_RULES, [{ text: instruction }]);
   const client = new Anthropic();
   try {
     const res = await client.beta.messages.parse({

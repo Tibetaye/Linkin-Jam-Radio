@@ -6,7 +6,7 @@ import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { requireStaff } from "@/lib/auth";
 import { writeScripts } from "@/lib/ai/scriptWriter";
-import { FALLBACK_VOICES, lineHash, musicBed, soundEffect, speak } from "@/lib/ai/voices";
+import { elevenConfigured, fallbackVoices, lineHash, musicBed, recordedHash, soundEffect, speak, voiceUsable } from "@/lib/ai/voices";
 import { queuePartnerMessage } from "@/lib/messages";
 import { appUrl } from "@/lib/appUrl";
 import { COMPANY } from "@/lib/company";
@@ -177,7 +177,7 @@ export async function generateVoices(fd: FormData) {
     if (!voice) redirect(`/ads/scripts/${id}?err=A+chosen+voice+no+longer+exists`);
     const hash = lineHash(lines[i].text, voice.elevenVoiceId);
     const existing = script.lineAudio.find((a) => a.lineIndex === i);
-    if (existing?.textHash === hash) continue;
+    if (existing?.textHash === hash || existing?.textHash === recordedHash(lines[i].text)) continue;
     const res = await speak(lines[i].text, voice.elevenVoiceId);
     if ("error" in res) redirect(`/ads/scripts/${id}?err=${encodeURIComponent(res.error)}`);
     await db.lineAudio.upsert({
@@ -275,16 +275,18 @@ type Step = { ok: true } | { ok: false; error: string };
 type Character = { name: string; gender: string };
 
 async function voiceLibrary() {
-  let voices = await db.voice.findMany({ where: { active: true }, orderBy: [{ kind: "asc" }, { createdAt: "asc" }] });
+  let voices = (await db.voice.findMany({ where: { active: true }, orderBy: [{ kind: "asc" }, { createdAt: "asc" }] })).filter((v) => voiceUsable(v.elevenVoiceId));
   for (const g of ["female", "male"] as const) {
     if (!voices.some((v) => v.gender === g)) {
-      const fb = FALLBACK_VOICES[g];
+      const fb = fallbackVoices()[g];
       const existing = await db.voice.findFirst({ where: { elevenVoiceId: fb.elevenVoiceId } });
       if (!existing) await db.voice.create({ data: { ...fb, gender: g, kind: "STOCK" } });
       else if (!existing.active) await db.voice.update({ where: { id: existing.id }, data: { active: true } });
     }
   }
-  voices = await db.voice.findMany({ where: { active: true }, orderBy: [{ kind: "asc" }, { createdAt: "asc" }] });
+  voices = (await db.voice.findMany({ where: { active: true }, orderBy: [{ kind: "asc" }, { createdAt: "asc" }] })).filter(
+    (v) => voiceUsable(v.elevenVoiceId),
+  );
   return voices;
 }
 
@@ -301,6 +303,7 @@ async function ensureVoiceMap(scriptId: string) {
     const gender = chars.find((c) => c.name === sp)?.gender ?? (sp === "NARRATOR" ? "male" : "female");
     const pool = voices.filter((v) => v.gender === gender);
     const pick = pool.find((v) => !used.has(v.id)) ?? pool[0] ?? voices[0];
+    if (!pick) continue; // no voice service set up: lines must be recorded in the app
     map[sp] = pick.id;
     used.add(pick.id);
   }
@@ -313,9 +316,17 @@ export async function produceVoices(scriptId: string): Promise<Step> {
   const { lines, map, voices } = await ensureVoiceMap(scriptId);
   const have = await db.lineAudio.findMany({ where: { scriptId }, select: { lineIndex: true, textHash: true } });
   for (let i = 0; i < lines.length; i++) {
-    const voice = voices.find((v) => v.id === map[lines[i].speaker])!;
+    const current = have.find((a) => a.lineIndex === i)?.textHash;
+    if (current === recordedHash(lines[i].text)) continue; // recorded by a voice actor
+    const voice = voices.find((v) => v.id === map[lines[i].speaker]);
+    if (!voice) {
+      return {
+        ok: false,
+        error: `Line ${i + 1} (${lines[i].speaker}) has no recording yet. Record it under “Record the voices”, or add a free Azure voice key.`,
+      };
+    }
     const hash = lineHash(lines[i].text, voice.elevenVoiceId);
-    if (have.find((a) => a.lineIndex === i)?.textHash === hash) continue;
+    if (current === hash) continue;
     const res = await speak(lines[i].text, voice.elevenVoiceId);
     if ("error" in res) return { ok: false, error: res.error };
     await db.lineAudio.upsert({
@@ -340,7 +351,8 @@ export async function produceEffectsAndMusic(scriptId: string): Promise<Step> {
       update: { textHash: hash, mime: res.mime, data: new Uint8Array(res.data) },
     });
   };
-  for (let i = 0; i < lines.length; i++) {
+  const eleven = elevenConfigured();
+  for (let i = 0; i < lines.length && eleven; i++) {
     const fx = (lines[i].sfx ?? "").trim();
     if (!fx) continue;
     const hash = lineHash(fx, "sfx");
@@ -349,10 +361,17 @@ export async function produceEffectsAndMusic(scriptId: string): Promise<Step> {
     if ("error" in res) return { ok: false, error: res.error };
     await save("SFX", i, hash, res);
   }
-  await db.soundClip.deleteMany({
-    where: { scriptId, kind: "SFX", lineIndex: { notIn: lines.map((l, i) => ((l.sfx ?? "").trim() ? i : -2)) } },
-  });
-  if (!s.musicId) {
+  if (eleven) {
+    await db.soundClip.deleteMany({
+      where: { scriptId, kind: "SFX", lineIndex: { notIn: lines.map((l, i) => ((l.sfx ?? "").trim() ? i : -2)) } },
+    });
+  }
+  if (!s.musicId && !eleven && !s.clips.some((c) => c.kind === "MUSIC")) {
+    // Free route: use one of your uploaded music tracks, matching the mood when possible.
+    const tracks = await db.musicTrack.findMany({ select: { id: true, mood: true }, orderBy: { createdAt: "asc" } });
+    const pick = tracks.find((t) => t.mood === s.musicMood) ?? tracks[0];
+    if (pick) await db.adScript.update({ where: { id: scriptId }, data: { musicId: pick.id } });
+  } else if (!s.musicId && eleven) {
     const mood = s.musicMood ?? "warm";
     const hash = lineHash(mood, "music");
     if (!has("MUSIC", -1, hash)) {
@@ -386,4 +405,27 @@ export async function productionManifest(scriptId: string) {
     }),
     music,
   };
+}
+
+// A voice actor records one line in the browser. Replaces any made voice for that line.
+export async function saveRecordedLine(fd: FormData): Promise<Step> {
+  await requireStaff();
+  const scriptId = String(fd.get("scriptId"));
+  const i = Number(fd.get("line"));
+  const file = fd.get("audio");
+  if (!(file instanceof File) || file.size === 0) return { ok: false, error: "The recording is empty. Try again." };
+  if (file.size > MAX_UPLOAD) return { ok: false, error: "The recording is too long." };
+  const s = await db.adScript.findUniqueOrThrow({ where: { id: scriptId } });
+  const lines = s.lines as Line[];
+  if (!lines[i]) return { ok: false, error: "That line no longer exists." };
+  const data = new Uint8Array(await file.arrayBuffer());
+  const mime = (file.type || "audio/webm").split(";")[0];
+  const textHash = recordedHash(lines[i].text);
+  await db.lineAudio.upsert({
+    where: { scriptId_lineIndex: { scriptId, lineIndex: i } },
+    create: { scriptId, lineIndex: i, textHash, mime, data },
+    update: { textHash, mime, data },
+  });
+  revalidatePath(`/ads/scripts/${scriptId}`);
+  return { ok: true };
 }

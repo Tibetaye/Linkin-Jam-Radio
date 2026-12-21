@@ -31,8 +31,8 @@ export default async function AdsPage() {
       )}
       {!testMode && (!aiConfigured() || !ttsConfigured()) && (
         <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
-          {!aiConfigured() && "Script writing needs ANTHROPIC_API_KEY. "}
-          {!ttsConfigured() && "Voices need ELEVENLABS_API_KEY. "}
+          {!aiConfigured() && "Script writing needs a free GEMINI_API_KEY (from aistudio.google.com). "}
+          {!ttsConfigured() && "Voices: record them in the app for free, or add a free Azure Speech key for computer voices. "}
           Add them in your hosting settings (Vercel → Settings → Environment Variables), never in chat.
         </p>
       )}
@@ -49,7 +49,7 @@ export default async function AdsPage() {
       <section className="card">
         <h2 className="mb-3 font-semibold">Ad briefs</h2>
         {briefs.length === 0 ? (
-          <Empty>No briefs yet. Press “Upload partner information”: Claude reads it and writes a 1-minute production script, then one button produces the audio ad.</Empty>
+          <Empty>No briefs yet. Press “Upload partner information”: the app reads it and writes a 1-minute production script, then one button produces the audio ad.</Empty>
         ) : (
           <table className="table">
             <thead>

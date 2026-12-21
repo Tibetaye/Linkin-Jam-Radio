@@ -4,6 +4,10 @@ import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
 import { z } from "zod";
 import type { AdBrief, BriefFile, Partner } from "@prisma/client";
 import { COMPANY } from "../company";
+import type { Part } from "@google/genai";
+import { filePart, geminiConfigured, geminiStructured } from "./gemini";
+
+const claudeKey = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 
 const Line = z.object({
   speaker: z.string().describe("NARRATOR, or the exact name of one of the characters"),
@@ -84,7 +88,7 @@ function briefText(brief: AdBrief, partner: Partner) {
 }
 
 export function aiConfigured() {
-  return Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN) || process.env.AI_MOCK === "1";
+  return claudeKey() || geminiConfigured() || process.env.AI_MOCK === "1";
 }
 
 export async function writeScripts(
@@ -101,6 +105,8 @@ export async function writeScripts(
       },
     };
   }
+
+  if (!claudeKey()) return writeWithGemini(brief, partner);
 
   const content: Anthropic.Beta.BetaContentBlockParam[] = [];
   for (const f of brief.files) {
@@ -149,6 +155,32 @@ export async function writeScripts(
     if (e instanceof Anthropic.APIError) return { error: `Claude API error (${e.status ?? "network"}). Please try again.` };
     throw e;
   }
+}
+
+async function docText(f: BriefFile): Promise<string | null> {
+  if (f.mime === DOCX) {
+    const mammoth = await import("mammoth");
+    const { value } = await mammoth.extractRawText({ buffer: Buffer.from(f.data) });
+    return value.slice(0, 60000);
+  }
+  if (f.mime === "text/plain") return Buffer.from(f.data).toString("utf8").slice(0, 60000);
+  return null;
+}
+
+// The free route: the same instructions and output, written by Google Gemini.
+async function writeWithGemini(brief: AdBrief & { files: BriefFile[] }, partner: Partner) {
+  const parts: Part[] = [];
+  for (const f of brief.files) {
+    const text = await docText(f);
+    if (text !== null) parts.push({ text: `Document "${f.name}":\n${text}` });
+    else if (f.mime === "application/pdf" || f.mime.startsWith("image/")) parts.push(filePart(f.mime, Buffer.from(f.data)));
+  }
+  parts.push({
+    text: `Here is the brief${brief.files.length ? " (the attached files are the partner's own material)" : ""}:\n\n${briefText(brief, partner)}\n\nExtract the key facts, then write the production script from them.`,
+  });
+  const res = await geminiStructured(ScriptSet, SYSTEM, parts);
+  if ("error" in res) return res;
+  return { options: res.options.slice(0, 1), company: res.company };
 }
 
 // Development-only stand-in, used when AI_MOCK=1 so the app can be tried without an API key.

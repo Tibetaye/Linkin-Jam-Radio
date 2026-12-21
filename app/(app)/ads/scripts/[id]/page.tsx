@@ -2,7 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { Badge, PageHeader } from "@/components/ui";
-import { ttsConfigured } from "@/lib/ai/voices";
+import { azureConfigured, elevenConfigured, recordedHash, ttsConfigured } from "@/lib/ai/voices";
+import { LineRecorder } from "@/components/ads/LineRecorder";
 import type { CompanyFactsT } from "@/lib/ai/scriptWriter";
 import { appUrl } from "@/lib/appUrl";
 import { Producer } from "@/components/ads/Producer";
@@ -11,7 +12,7 @@ import { markApproved, saveScript, sendForApproval } from "../../actions";
 import { Notice, SCRIPT_STATUS, STYLE_LABEL } from "../../status";
 
 export const dynamic = "force-dynamic";
-// Making the voice lines calls ElevenLabs once per line.
+// Making the voice lines calls the voice service once per line.
 export const maxDuration = 300;
 
 type Line = { speaker: string; text: string; cue: string; sfx?: string };
@@ -125,9 +126,31 @@ export default async function ScriptPage({
         ) : (
           <p className="text-sm text-slate-600">One button records the voices, makes the sound effects and music, mixes everything to 60 seconds or less, and saves an MP3 ready for air.</p>
         )}
-        {ttsConfigured() ? <Producer scriptId={s.id} hasMix={Boolean(s.audio)} /> : <p className="text-sm text-amber-800">Needs ELEVENLABS_API_KEY in the hosting settings (Vercel → Settings → Environment Variables), then a redeploy.</p>}
-        <p className="text-xs text-slate-500">Voices come from your <Link className="underline" href="/ads/voices">voice library</Link> (your actors first). If it is empty, ElevenLabs stock voices are used. Music is made to fit, unless you pick an uploaded track under “Edit”.</p>
+        <Producer scriptId={s.id} hasMix={Boolean(s.audio)} />
+        <p className="text-xs text-slate-500">
+          Lines your voice actors recorded below are used as they are.{" "}
+          {ttsConfigured()
+            ? <>Any other line is read by a voice from your <Link className="underline" href="/ads/voices">voice library</Link>{azureConfigured() && !elevenConfigured() ? " (free Azure voices: Mekdes and Ameha)" : ""}.</>
+            : "Every line needs a recording, because no voice service is set up."}{" "}
+          {elevenConfigured()
+            ? "Music is made to fit, unless you pick an uploaded track under “Edit”."
+            : <>Music comes from your <Link className="underline" href="/ads/music">uploaded tracks</Link>, matched to the mood.</>}
+        </p>
       </section>
+
+      <details className="no-print card" open={!ttsConfigured()}>
+        <summary className="cursor-pointer font-semibold">Record the voices (free)</summary>
+        <p className="mt-2 text-sm text-slate-600">
+          Your voice actor reads each line into the microphone. Use a quiet room and hold the phone about a hand’s width away. Then press “Produce the 1-minute ad” above.
+        </p>
+        <div className="mt-3">
+          <LineRecorder
+            scriptId={s.id}
+            lines={lines.map((l) => ({ speaker: l.speaker, text: l.text }))}
+            recorded={lines.map((l, i) => s.lineAudio.find((a) => a.lineIndex === i)?.textHash === recordedHash(l.text))}
+          />
+        </div>
+      </details>
 
       <details className="no-print card">
         <summary className="cursor-pointer font-semibold">Edit the script, voices or music</summary>
@@ -203,7 +226,7 @@ export default async function ScriptPage({
         <label className="block max-w-md">
           <span className="label">Background music</span>
           <select name="musicId" defaultValue={musicChoice} className="input">
-            <option value="">Made to fit by ElevenLabs</option>
+            <option value="">{elevenConfigured() ? "Made to fit by ElevenLabs" : "Pick one of my tracks by mood"}</option>
             {sortedMusic.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.mood})</option>)}
           </select>
           {music.length === 0 && <span className="text-xs text-slate-500"><Link className="underline" href="/ads/music">Upload music</Link> to use it here.</span>}

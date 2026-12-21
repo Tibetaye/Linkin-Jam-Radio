@@ -4,16 +4,55 @@ import { createHash } from "node:crypto";
 // ElevenLabs text-to-speech. Eleven v4 supports Amharic (language code "am").
 const MODEL_ID = "eleven_v4";
 
-export function ttsConfigured() {
+export function elevenConfigured() {
   return Boolean(process.env.ELEVENLABS_API_KEY) || process.env.AI_MOCK === "1";
 }
+
+// Microsoft Azure Speech: free tier (F0) gives 500,000 characters of neural voices a month,
+// with two Amharic voices, Mekdes (female) and Ameha (male).
+export function azureConfigured() {
+  return Boolean(process.env.AZURE_SPEECH_KEY && process.env.AZURE_SPEECH_REGION);
+}
+
+// True when the app can make a voice line by itself (recording in the app always works).
+export function ttsConfigured() {
+  return elevenConfigured() || azureConfigured();
+}
+
+export const AZURE_PREFIX = "azure:";
 
 export function lineHash(text: string, voiceId: string) {
   return createHash("sha256").update(`${MODEL_ID}|${voiceId}|${text}`).digest("hex").slice(0, 32);
 }
 
+function escapeXml(t: string) {
+  return t.replace(/[<>&'"]/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", "'": "&apos;", '"': "&quot;" })[c]!);
+}
+
+async function azureSpeak(text: string, voice: string): Promise<{ mime: string; data: Buffer } | { error: string }> {
+  const key = process.env.AZURE_SPEECH_KEY;
+  const region = process.env.AZURE_SPEECH_REGION;
+  if (!key || !region) return { error: "The Azure Speech key or region is not set." };
+  const ssml = `<speak version="1.0" xml:lang="am-ET"><voice name="${escapeXml(voice)}"><prosody rate="+5%">${escapeXml(text)}</prosody></voice></speak>`;
+  const res = await fetch(`https://${encodeURIComponent(region)}.tts.speech.microsoft.com/cognitiveservices/v1`, {
+    method: "POST",
+    headers: {
+      "Ocp-Apim-Subscription-Key": key,
+      "Content-Type": "application/ssml+xml",
+      "X-Microsoft-OutputFormat": "audio-24khz-96kbitrate-mono-mp3",
+      "User-Agent": "radio-app",
+    },
+    body: ssml,
+  });
+  if (res.status === 401 || res.status === 403) return { error: "The Azure Speech key or region is wrong." };
+  if (res.status === 429) return { error: "The free Azure voice limit is used up for now. Try again later." };
+  if (!res.ok) return { error: `Azure Speech error ${res.status}.` };
+  return { mime: "audio/mpeg", data: Buffer.from(await res.arrayBuffer()) };
+}
+
 export async function speak(text: string, voiceId: string): Promise<{ mime: string; data: Buffer } | { error: string }> {
   if (process.env.AI_MOCK === "1") return { mime: "audio/wav", data: mockSpeech(text) };
+  if (voiceId.startsWith(AZURE_PREFIX)) return azureSpeak(text, voiceId.slice(AZURE_PREFIX.length));
   const key = process.env.ELEVENLABS_API_KEY;
   if (!key) return { error: "The ElevenLabs API key is not set." };
   const res = await fetch(
@@ -49,11 +88,29 @@ function mockSpeech(text: string): Buffer {
   return buf;
 }
 
-// Used when the voice library is empty, so one click still produces an ad. ElevenLabs premade voices.
-export const FALLBACK_VOICES = {
+// Used when the voice library is empty, so one click still produces an ad.
+const ELEVEN_STOCK = {
   female: { name: "Rachel (ElevenLabs stock)", elevenVoiceId: "21m00Tcm4TlvDq8ikWAM" },
   male: { name: "Adam (ElevenLabs stock)", elevenVoiceId: "pNInz6obpgDQGcFmaJgB" },
 };
+export const AZURE_STOCK = {
+  female: { name: "Mekdes (Azure, free)", elevenVoiceId: `${AZURE_PREFIX}am-ET-MekdesNeural` },
+  male: { name: "Ameha (Azure, free)", elevenVoiceId: `${AZURE_PREFIX}am-ET-AmehaNeural` },
+};
+export function fallbackVoices() {
+  return process.env.ELEVENLABS_API_KEY || !azureConfigured() ? ELEVEN_STOCK : AZURE_STOCK;
+}
+
+// Whether a voice in the library can be used with the keys that are set.
+export function voiceUsable(voiceId: string) {
+  if (process.env.AI_MOCK === "1") return true;
+  return voiceId.startsWith(AZURE_PREFIX) ? azureConfigured() : Boolean(process.env.ELEVENLABS_API_KEY);
+}
+
+// A line recorded by a voice actor in the app is marked with this hash, tied to the line's text.
+export function recordedHash(text: string) {
+  return "rec:" + createHash("sha256").update(text).digest("hex").slice(0, 28);
+}
 
 async function elevenAudio(path: string, body: object): Promise<{ mime: string; data: Buffer } | { error: string }> {
   const key = process.env.ELEVENLABS_API_KEY;
