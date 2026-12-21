@@ -77,3 +77,49 @@ export async function requireStaff() {
   if (!staff) redirect("/login");
   return staff;
 }
+
+// ----- Partner accounts (a separate cookie, so a partner can never reach staff pages) -----
+
+const PARTNER_COOKIE = "psession";
+
+export async function createPartnerSession(userId: string) {
+  const expires = Math.floor(Date.now() / 1000) + MAX_AGE_SECONDS;
+  const payload = `p:${userId}.${expires}`;
+  (await cookies()).set(PARTNER_COOKIE, `${userId}.${expires}.${await sign(payload)}`, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: MAX_AGE_SECONDS,
+  });
+}
+
+export async function destroyPartnerSession() {
+  (await cookies()).delete(PARTNER_COOKIE);
+}
+
+export async function currentPartnerUser() {
+  const raw = (await cookies()).get(PARTNER_COOKIE)?.value;
+  if (!raw) return null;
+  const parts = raw.split(".");
+  if (parts.length !== 3) return null;
+  const [userId, expires, signature] = parts;
+  const expected = await sign(`p:${userId}.${expires}`);
+  if (signature.length !== expected.length || !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return null;
+  if (Number(expires) < Date.now() / 1000) return null;
+  const user = await db.partnerUser.findUnique({ where: { id: userId }, include: { partner: true } });
+  return user?.active ? user : null;
+}
+
+export async function requirePartner() {
+  const user = await currentPartnerUser();
+  if (!user) redirect("/login");
+  return user;
+}
+
+// For portal pages: a partner who still has the password staff gave them must choose their own first.
+export async function requirePartnerReady() {
+  const user = await requirePartner();
+  if (user.mustChangePassword) redirect("/portal/password");
+  return user;
+}

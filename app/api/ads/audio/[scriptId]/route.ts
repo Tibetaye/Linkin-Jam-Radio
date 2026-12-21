@@ -1,6 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
-import { currentStaff } from "@/lib/auth";
+import { currentPartnerUser, currentStaff } from "@/lib/auth";
 import { audioResponse, unauthorized } from "@/lib/audioResponse";
 
 // The mixer encodes MP3 at a constant 128 kbps, so the size gives the length.
@@ -8,8 +8,14 @@ const KBPS = 128;
 const MAX_MS = 60_000;
 
 export async function GET(_req: Request, { params }: { params: Promise<{ scriptId: string }> }) {
-  if (!(await currentStaff())) return unauthorized();
   const { scriptId } = await params;
+  if (!(await currentStaff())) {
+    // A signed-in partner may play their own company's ads only.
+    const partner = await currentPartnerUser();
+    if (!partner) return unauthorized();
+    const owner = await db.adScript.findUnique({ where: { id: scriptId }, select: { brief: { select: { partnerId: true } } } });
+    if (owner?.brief.partnerId !== partner.partnerId) return new Response("Not found", { status: 404 });
+  }
   const a = await db.adAudio.findUnique({ where: { scriptId } });
   if (!a) return new Response("Not found", { status: 404 });
   return audioResponse(a.data, a.mime);

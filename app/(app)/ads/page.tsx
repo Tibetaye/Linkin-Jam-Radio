@@ -72,6 +72,8 @@ export default async function AdsPage() {
                         <Badge tone={SCRIPT_STATUS[st].tone}>{SCRIPT_STATUS[st].label}</Badge>
                       ) : b.scripts.length ? (
                         <Badge>Script written</Badge>
+                      ) : b.fromPartner ? (
+                        <Badge tone="amber">New from partner: write the script</Badge>
                       ) : (
                         <Badge>Needs scripts</Badge>
                       )}

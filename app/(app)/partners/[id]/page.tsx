@@ -9,6 +9,9 @@ import { SHOWS, type ShowCode } from "@/lib/shows";
 import { Badge, DualDate, Empty, PageHeader } from "@/components/ui";
 import { PartnerFields } from "../PartnerFields";
 import { addContact, deleteContact, deletePartner, updatePartner } from "../actions";
+import { deletePartnerLogin, togglePartnerLogin } from "../loginActions";
+import { NewPartnerLogin, ResetPartnerPassword } from "../PartnerLogins";
+import { appUrl } from "@/lib/appUrl";
 
 export default async function PartnerPage({
   params,
@@ -29,9 +32,11 @@ export default async function PartnerPage({
       bookings: { orderBy: [{ airDate: "desc" }, { breakNo: "asc" }], take: 20 },
       messages: { orderBy: { createdAt: "desc" }, take: 10 },
       briefs: { orderBy: { createdAt: "desc" }, include: { scripts: { select: { status: true } } } },
+      users: { orderBy: { createdAt: "asc" } },
     },
   });
   if (!p) notFound();
+  const siteUrl = await appUrl();
 
   return (
     <div className="max-w-5xl space-y-6">
@@ -62,6 +67,46 @@ export default async function PartnerPage({
             })}
           </ul>
         )}
+      </section>
+
+      <section id="logins" className="card">
+        <h2 className="font-semibold">Partner login</h2>
+        <p className="mb-3 text-sm text-slate-500">
+          Create a username and password and give it to the partner. They sign in at {siteUrl}/login and see only their own
+          ads, airing dates, contracts, invoices, updates and weekly programs. They choose their own password the first time.
+        </p>
+        {p.users.length > 0 && (
+          <table className="table mb-4">
+            <thead>
+              <tr><th>Username</th><th>Person</th><th>Last sign-in</th><th>Access</th><th /></tr>
+            </thead>
+            <tbody>
+              {p.users.map((u) => (
+                <tr key={u.id}>
+                  <td className="font-mono">{u.username}</td>
+                  <td>{u.name}{u.mustChangePassword && <span className="block text-xs text-slate-500">has not set own password yet</span>}</td>
+                  <td className="text-xs">{u.lastLoginAt ? u.lastLoginAt.toISOString().slice(0, 16).replace("T", " ") : "never"}</td>
+                  <td>
+                    <form action={togglePartnerLogin}>
+                      <input type="hidden" name="id" value={u.id} />
+                      <button className="text-xs">
+                        <Badge tone={u.active ? "green" : "red"}>{u.active ? "on, turn off" : "off, turn on"}</Badge>
+                      </button>
+                    </form>
+                  </td>
+                  <td className="space-y-1">
+                    <ResetPartnerPassword id={u.id} partnerName={p.name} siteUrl={siteUrl} />
+                    <form action={deletePartnerLogin}>
+                      <input type="hidden" name="id" value={u.id} />
+                      <button className="btn-danger !px-2 !py-1 text-xs">Delete</button>
+                    </form>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <NewPartnerLogin partnerId={p.id} partnerName={p.name} siteUrl={siteUrl} />
       </section>
 
       <section id="contracts" className="card">

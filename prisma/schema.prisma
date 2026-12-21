@@ -42,6 +42,7 @@ model Partner {
   invoices      Invoice[]
   messages      Message[]
   briefs        AdBrief[]
+  users         PartnerUser[]
 }
 
 model Contact {
@@ -174,6 +175,7 @@ model AdBrief {
   style       String      @default("DRAMA")
   avoid       String?
   notes       String?
+  fromPartner Boolean     @default(false) // uploaded by the partner through their account
   extracted   Json?       // key facts Claude pulled from the uploaded material
   createdAt   DateTime    @default(now())
   files       BriefFile[]
@@ -326,4 +328,21 @@ model SoundClip {
   data      Bytes
 
   @@unique([scriptId, kind, lineIndex])
+}
+
+// ----- Partner portal -----
+
+// A login for someone at a partner company. Staff create it and hand over the username and password.
+// The partner sees only their own company's ads, airings, contracts and invoices.
+model PartnerUser {
+  id                 String    @id @default(cuid())
+  partnerId          String
+  partner            Partner   @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  name               String
+  username           String    @unique
+  passwordHash       String
+  mustChangePassword Boolean   @default(true)
+  active             Boolean   @default(true)
+  createdAt          DateTime  @default(now())
+  lastLoginAt        DateTime?
 }
