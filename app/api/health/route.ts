@@ -72,7 +72,17 @@ export async function GET(req: Request) {
       await db.appSetting.upsert({ where: { key: "healthProgram" }, create: { key: "healthProgram", value }, update: { value } });
     }
   }
-  const dbVars = Object.keys(process.env).filter((k) => /DATABASE|POSTGRES|PRISMA/.test(k)).sort();
+  const dbVars = Object.keys(process.env)
+    .filter((k) => /DATABASE|POSTGRES|PRISMA/.test(k))
+    .sort()
+    .map((k) => {
+      try {
+        const u = new URL(process.env[k] ?? "");
+        return `${k}: ${u.protocol}//${u.hostname}:${u.port || "-"} ${[...u.searchParams.keys()].join(",")}`;
+      } catch {
+        return `${k}: (not an address)`;
+      }
+    });
   return Response.json({
     program,
     dbVars,
