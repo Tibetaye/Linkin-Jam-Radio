@@ -40,11 +40,20 @@ export async function createBrief(fd: FormData) {
   if (total > MAX_UPLOAD) redirect(`/ads/new?err=Files+must+be+4+MB+or+less+in+total`);
   if (files.some((f) => !OK_TYPES.includes(mimeOf(f)))) redirect(`/ads/new?err=Upload+PDF,+Word+(.docx),+text+files+or+photos`);
   let partnerId = String(fd.get("partnerId") ?? "");
+  const reuseFrom = str(fd, "reuseBrief");
+  if (reuseFrom && !partnerId && !str(fd, "newPartner")) {
+    partnerId = (await db.adBrief.findUnique({ where: { id: reuseFrom }, select: { partnerId: true } }))?.partnerId ?? "";
+  }
   const newName = str(fd, "newPartner");
   if (newName) partnerId = (await db.partner.create({ data: { name: newName } })).id;
   if (!partnerId) redirect(`/ads/new?err=Choose+a+partner+or+type+a+new+partner+name`);
+  // Reuse documents uploaded earlier for this partner, instead of uploading them again.
+  const reuse = reuseFrom;
+  const saved = reuse
+    ? await db.briefFile.findMany({ where: { briefId: reuse, brief: { partnerId } }, select: { name: true, mime: true, data: true } })
+    : [];
   const info = str(fd, "message");
-  if (!info && files.length === 0) redirect(`/ads/new?partner=${partnerId}&err=Upload+the+partner%27s+information+or+describe+the+offer`);
+  if (!info && files.length === 0 && saved.length === 0) redirect(`/ads/new?partner=${partnerId}&err=Upload+the+partner%27s+information+or+describe+the+offer`);
   const brief = await db.adBrief.create({
     data: {
       partnerId,
@@ -53,9 +62,12 @@ export async function createBrief(fd: FormData) {
       contactLine: str(fd, "contactLine"),
       style: str(fd, "style") ?? "DRAMA",
       files: {
-        create: await Promise.all(
-          files.map(async (f) => ({ name: f.name, mime: mimeOf(f), data: new Uint8Array(await f.arrayBuffer()) })),
-        ),
+        create: [
+          ...saved.map((f) => ({ name: f.name, mime: f.mime, data: f.data })),
+          ...(await Promise.all(
+            files.map(async (f) => ({ name: f.name, mime: mimeOf(f), data: new Uint8Array(await f.arrayBuffer()) })),
+          )),
+        ],
       },
     },
     include: { files: true, partner: true },
@@ -109,6 +121,49 @@ export async function generateScripts(fd: FormData) {
   });
   revalidatePath(`/ads/${id}`);
   redirect(`/ads/${id}`);
+}
+
+// One click: write a fresh script from the partner documents already saved with this brief
+// (no upload again), keep the voices, music and mixer settings of the script it came from,
+// and open it straight in the studio for audio production.
+export async function rewriteFromSaved(fd: FormData) {
+  await requireStaff();
+  const id = String(fd.get("id"));
+  const fromScript = str(fd, "fromScript");
+  const direction = str(fd, "direction");
+  const style = str(fd, "style");
+  const back = fromScript ? `/ads/scripts/${fromScript}` : `/ads/${id}`;
+  const brief = await db.adBrief.findUnique({ where: { id }, include: { files: true, partner: true, scripts: { select: { option: true } } } });
+  if (!brief) redirect(`/ads?err=${encodeURIComponent("That ad brief no longer exists.")}`);
+  const source = fromScript ? await db.adScript.findUnique({ where: { id: fromScript } }) : null;
+  const notes = [
+    brief.notes,
+    source ? `This is a rewrite. Write a fresh version, clearly different from the earlier script titled "${source.title}".` : null,
+    direction ? `Producer's direction for this version: ${direction}` : null,
+  ].filter(Boolean).join("\n");
+  const res = await writeScripts({ ...brief, notes, style: style ?? brief.style }, brief.partner);
+  if ("error" in res) redirect(`${back}?err=${encodeURIComponent(res.error)}`);
+  if (res.company) await db.adBrief.update({ where: { id }, data: { extracted: res.company as Prisma.InputJsonValue } });
+  const o = res.options[0];
+  const script = await db.adScript.create({
+    data: {
+      briefId: id,
+      option: brief.scripts.reduce((m, x) => Math.max(m, x.option), 0) + 1,
+      title: o.title,
+      style: o.style,
+      characters: o.characters as Prisma.InputJsonValue,
+      lines: o.lines as Prisma.InputJsonValue,
+      musicMood: o.music_mood,
+      summaryEn: o.english_summary,
+      estSeconds: Math.round(o.estimated_seconds),
+      ...(source?.voiceMap ? { voiceMap: source.voiceMap as Prisma.InputJsonValue } : {}),
+      ...(source?.mixSettings ? { mixSettings: source.mixSettings as Prisma.InputJsonValue } : {}),
+      musicId: source?.musicId ?? null,
+    },
+  });
+  revalidatePath(`/ads/${id}`);
+  const files = brief.files.length;
+  redirect(`/ads/scripts/${script.id}?msg=${encodeURIComponent(`New script written from the saved ${files ? `documents (${files})` : "brief"}. Record or make the voices in the studio below and export.`)}#studio`);
 }
 
 type Line = { speaker: string; text: string; cue: string; sfx?: string };

@@ -10,7 +10,9 @@ import { Studio } from "@/components/ads/studio/Studio";
 import { readMixSettings } from "@/lib/mixSettings";
 import { directorConfigured, type SavedNotes } from "@/lib/ai/director";
 import { PrintButton } from "../../../invoices/[id]/PrintButton";
-import { markApproved, saveScript, sendForApproval } from "../../actions";
+import { markApproved, rewriteFromSaved, saveScript, sendForApproval } from "../../actions";
+import { SubmitButton } from "@/components/ads/SubmitButton";
+import { aiConfigured } from "@/lib/ai/scriptWriter";
 import { Notice, SCRIPT_STATUS, STYLE_LABEL } from "../../status";
 
 export const dynamic = "force-dynamic";
@@ -32,7 +34,7 @@ export default async function ScriptPage({
   const s = await db.adScript.findUnique({
     where: { id },
     include: {
-      brief: { include: { partner: true } },
+      brief: { include: { partner: true, files: { select: { name: true } } } },
       lineAudio: { select: { lineIndex: true, textHash: true } },
       audio: { select: { durationMs: true, createdAt: true } },
     },
@@ -67,6 +69,26 @@ export default async function ScriptPage({
         {s.musicMood && <Badge>Music mood: {s.musicMood}</Badge>}
       </div>
       <Notice err={err} msg={msg} />
+      <form action={rewriteFromSaved} className="no-print card flex flex-wrap items-end gap-3 border-l-4 border-brand" data-testid="rewrite">
+        <input type="hidden" name="id" value={s.briefId} />
+        <input type="hidden" name="fromScript" value={s.id} />
+        <div className="min-w-0 flex-1 basis-64">
+          <p className="text-sm font-semibold">Rewrite the script from the saved documents</p>
+          <p className="text-xs text-slate-500">
+            Uses the partner material already uploaded{s.brief.files.length ? ` (${s.brief.files.map((f) => f.name).join(", ")})` : ""}: nothing to upload again. The new script opens in the studio with the same voices, music and mixer settings.
+          </p>
+          <input name="direction" className="input mt-2" placeholder="Direction for the new version (optional), e.g. funnier, more about the holiday offer" />
+        </div>
+        <label className="block">
+          <span className="label">Style</span>
+          <select name="style" className="input" defaultValue={s.brief.style}>
+            <option value="DRAMA">Drama with characters</option>
+            <option value="NARRATED">Narrated read</option>
+            <option value="EITHER">Let the writer choose</option>
+          </select>
+        </label>
+        <SubmitButton pending="Rewriting… (up to 2 minutes)" disabled={!aiConfigured()}>↻ Rewrite and produce</SubmitButton>
+      </form>
       {s.status === "CHANGES" && s.feedback && (
         <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700"><b>The partner asked for changes:</b> {s.feedback}</p>
       )}
@@ -128,7 +150,7 @@ export default async function ScriptPage({
         })()}
       </section>
 
-      <section className="no-print space-y-2">
+      <section id="studio" className="no-print scroll-mt-4 space-y-2">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="font-semibold">Radio studio · the audio ad</h2>
           <p className="text-xs text-slate-500">

@@ -12,14 +12,31 @@ export const maxDuration = 300;
 export default async function NewBriefPage({ searchParams }: { searchParams: Promise<{ partner?: string; err?: string }> }) {
   const { partner, err } = await searchParams;
   const partners = await db.partner.findMany({ orderBy: { name: "asc" } });
+  const earlier = await db.adBrief.findMany({
+    where: { files: { some: {} } },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, title: true, partnerId: true, partner: { select: { name: true } }, files: { select: { name: true } } },
+  });
+  const shown = partner ? [...earlier.filter((b) => b.partnerId === partner), ...earlier.filter((b) => b.partnerId !== partner)] : earlier;
   return (
     <div className="max-w-3xl space-y-4">
       <PageHeader title="Upload partner information" am="የአጋር መረጃ ይጫኑ" />
       <Notice err={err} />
       {!aiConfigured() && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Writing the script needs a free GEMINI_API_KEY (from aistudio.google.com) in the hosting settings.</p>}
       <form action={createBrief} className="card space-y-4">
+        {shown.length > 0 && (
+          <label className="block">
+            <span className="label">Use documents you uploaded before (no need to upload them again)</span>
+            <select name="reuseBrief" className="input" defaultValue={partner ? (shown.find((b) => b.partnerId === partner)?.id ?? "") : ""}>
+              <option value="">None: I&apos;ll upload new material</option>
+              {shown.map((b) => (
+                <option key={b.id} value={b.id}>{b.partner.name} · {b.title}: {b.files.map((f) => f.name).join(", ")}</option>
+              ))}
+            </select>
+          </label>
+        )}
         <label className="block">
-          <span className="label">Partner&apos;s detailed information: profile, brochure, price list, flyer or photos (PDF, Word, text or images, 4 MB in total)</span>
+          <span className="label">{shown.length ? "Add new material (optional)" : "Partner's detailed information"}: profile, brochure: profile, brochure, price list, flyer or photos (PDF, Word, text or images, 4 MB in total)</span>
           <input name="files" type="file" multiple accept="application/pdf,.docx,text/plain,image/jpeg,image/png,image/webp,image/gif" className="input" />
         </label>
         <div className="grid gap-4 sm:grid-cols-2">

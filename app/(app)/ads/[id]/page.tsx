@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { Badge, Empty, PageHeader } from "@/components/ui";
 import { aiConfigured } from "@/lib/ai/scriptWriter";
-import { deleteBrief, generateScripts } from "../actions";
+import { deleteBrief, rewriteFromSaved } from "../actions";
 import { Notice, SCRIPT_STATUS, STYLE_LABEL } from "../status";
 import { SubmitButton } from "@/components/ads/SubmitButton";
 
@@ -67,10 +67,11 @@ export default async function BriefPage({
           )}
         </dl>
         <div className="mt-4 flex flex-wrap items-center gap-3">
-          <form action={generateScripts}>
+          <form action={rewriteFromSaved}>
             <input type="hidden" name="id" value={brief.id} />
+            {brief.scripts.at(-1) && <input type="hidden" name="fromScript" value={brief.scripts.at(-1)!.id} />}
             <SubmitButton pending="Writing… (up to 2 minutes)" disabled={!aiConfigured()}>
-              {brief.scripts.length ? "Write another version" : "Write the script"}
+              {brief.scripts.length ? "↻ Rewrite from the saved documents and produce" : "Write the script and produce"}
             </SubmitButton>
           </form>
           {!aiConfigured() && <span className="text-sm text-amber-800">Needs a free GEMINI_API_KEY in the hosting settings.</span>}

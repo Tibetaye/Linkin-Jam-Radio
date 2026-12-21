@@ -3,15 +3,18 @@ import { db } from "@/lib/db";
 import { Badge, Empty, PageHeader } from "@/components/ui";
 import { aiConfigured } from "@/lib/ai/scriptWriter";
 import { ttsConfigured } from "@/lib/ai/voices";
-import { SCRIPT_STATUS, STYLE_LABEL } from "./status";
+import { Notice, SCRIPT_STATUS, STYLE_LABEL } from "./status";
+import { rewriteFromSaved } from "./actions";
+import { SubmitButton } from "@/components/ads/SubmitButton";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdsPage() {
+export default async function AdsPage({ searchParams }: { searchParams: Promise<{ err?: string }> }) {
+  const { err } = await searchParams;
   const [briefs, voiceCount, musicCount] = await Promise.all([
     db.adBrief.findMany({
       orderBy: { createdAt: "desc" },
-      include: { partner: true, scripts: { orderBy: { createdAt: "desc" }, select: { id: true, status: true, audio: { select: { id: true } } } } },
+      include: { partner: true, _count: { select: { files: true } }, scripts: { orderBy: { createdAt: "desc" }, select: { id: true, status: true, audio: { select: { id: true } } } } },
     }),
     db.voice.count({ where: { active: true } }),
     db.musicTrack.count(),
@@ -24,6 +27,7 @@ export default async function AdsPage() {
         am="የማስታወቂያ ስቱዲዮ"
         action={<Link className="btn" href="/ads/new">Upload partner information</Link>}
       />
+      <Notice err={err} />
       {testMode && (
         <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
           Test mode is on: scripts are samples and voices are a hum, so you can try every step without paying for Claude or ElevenLabs.
@@ -53,7 +57,7 @@ export default async function AdsPage() {
         ) : (
           <table className="table">
             <thead>
-              <tr><th>Ad</th><th>Partner</th><th>Style</th><th>Audio</th><th>Progress</th></tr>
+              <tr><th>Ad</th><th>Partner</th><th>Style</th><th>Audio</th><th>Progress</th><th></th></tr>
             </thead>
             <tbody>
               {briefs.map((b) => {
@@ -77,6 +81,15 @@ export default async function AdsPage() {
                       ) : (
                         <Badge>Needs scripts</Badge>
                       )}
+                    </td>
+                    <td className="text-right">
+                      <form action={rewriteFromSaved}>
+                        <input type="hidden" name="id" value={b.id} />
+                        {b.scripts[0] && <input type="hidden" name="fromScript" value={b.scripts[0].id} />}
+                        <SubmitButton className="btn-ghost whitespace-nowrap text-xs" pending="Rewriting…" disabled={!aiConfigured()}>
+                          ↻ Rewrite{b._count.files ? ` from ${b._count.files} saved doc${b._count.files > 1 ? "s" : ""}` : ""}
+                        </SubmitButton>
+                      </form>
                     </td>
                   </tr>
                 );
