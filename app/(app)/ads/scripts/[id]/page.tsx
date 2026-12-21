@@ -4,7 +4,8 @@ import { db } from "@/lib/db";
 import { Badge, PageHeader } from "@/components/ui";
 import { azureConfigured, elevenConfigured, recordedHash, ttsConfigured } from "@/lib/ai/voices";
 import { LineRecorder } from "@/components/ads/LineRecorder";
-import { MAX_WORDS, spokenWords, type CompanyFactsT } from "@/lib/ai/scriptWriter";
+import type { CompanyFactsT } from "@/lib/ai/scriptWriter";
+import { SPEECH_MAX_SECONDS, SPEECH_MIN_SECONDS, speechSeconds, spokenWords } from "@/lib/adLength";
 import { appUrl } from "@/lib/appUrl";
 import { Producer } from "@/components/ads/Producer";
 import { PrintButton } from "../../../invoices/[id]/PrintButton";
@@ -98,7 +99,7 @@ export default async function ScriptPage({
             <li><b className="text-ink">NARRATOR</b>: announcer for the closing tag</li>
           </ul>
         )}
-        <p className="text-sm"><b>Music:</b> {s.musicMood ?? "warm"} music, always under the voices: up at the start, soft while people speak, up again at the end. The whole spot is 60 seconds or less.</p>
+        <p className="text-sm"><b>Music:</b> {s.musicMood ?? "warm"} music: about 2 s intro, then it ducks automatically under the voices and comes back up for the ending. The whole spot fills the minute but never goes over 60 seconds.</p>
         <table className="table">
           <thead><tr><th>#</th><th>Voice</th><th>Line (Amharic)</th><th>Sound and notes</th></tr></thead>
           <tbody>
@@ -114,13 +115,15 @@ export default async function ScriptPage({
         </table>
         {(() => {
           const words = spokenWords(lines);
-          return words > MAX_WORDS ? (
-            <p className="rounded-lg bg-amber-50 p-2 text-sm text-amber-800">
-              {words} spoken words: too long for a 1-minute spot with music. Cut about {words - MAX_WORDS} words under “Edit”.
-            </p>
-          ) : (
-            <p className="text-xs text-slate-500">{words} spoken words (at most {MAX_WORDS}), about {Math.round(words / 2)} seconds of speech plus music: fits in 1 minute.</p>
-          );
+          const secs = Math.round(speechSeconds(lines));
+          const tone = secs > SPEECH_MAX_SECONDS ? "bg-amber-50 text-amber-800" : secs < SPEECH_MIN_SECONDS ? "bg-sky-50 text-sky-800" : "bg-emerald-50 text-emerald-800";
+          const note =
+            secs > SPEECH_MAX_SECONDS
+              ? `too long: cut about ${Math.ceil((secs - 52) * 2.2)} words under “Edit” so it fits in 1 minute with music.`
+              : secs < SPEECH_MIN_SECONDS
+                ? `short: the music will fill the rest of the minute, or add about ${Math.ceil((52 - secs) * 2.2)} words under “Edit”.`
+                : "fills the minute with a music intro and ending.";
+          return <p className={`rounded-lg p-2 text-sm ${tone}`}>About {secs} seconds of speech ({words} words): {note}</p>;
         })()}
       </section>
 
@@ -133,7 +136,7 @@ export default async function ScriptPage({
             <a className="text-sm text-brand-dark underline" href={`/api/ads/audio/${s.id}`} download={`${s.brief.partner.name} - ${s.title}.mp3`}>Download MP3</a>
           </div>
         ) : (
-          <p className="text-sm text-slate-600">One button makes the voices, adds the music under them, mixes everything to 60 seconds or less in total, and saves an MP3 ready for air.</p>
+          <p className="text-sm text-slate-600">One button makes the voices and mixes them with the music the way a radio studio does: voice EQ and compression, music ducked under speech, broadcast loudness. The finished MP3 fills the minute and is never over 60 seconds.</p>
         )}
         <Producer scriptId={s.id} hasMix={Boolean(s.audio)} />
         <p className="text-xs text-slate-500">

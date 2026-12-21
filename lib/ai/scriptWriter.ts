@@ -28,7 +28,7 @@ const Option = z.object({
   characters: z.array(Character).describe("Empty for a narrated read; 2 or 3 for a drama, plus NARRATOR lines for the tag"),
   lines: z.array(Line),
   music_mood: z.enum(["upbeat", "warm", "festive", "calm", "dramatic", "traditional"]),
-  estimated_seconds: z.number().describe("Estimated spoken length in seconds when read at a natural radio pace"),
+  estimated_seconds: z.number().describe("Estimated spoken length in seconds when read at a natural radio pace (aim for about 52)"),
   english_summary: z.string().describe("Two or three sentences in English explaining the idea, for staff who check the script"),
 });
 
@@ -50,13 +50,7 @@ export const ScriptSet = z.object({
 });
 export type ScriptOption = z.infer<typeof Option>;
 
-// The whole finished spot, music in and out included, must be 60 seconds or less. Radio Amharic
-// runs at about 2 words a second, so the spoken words must fit in about 50 seconds.
-export const MAX_WORDS = 95;
-
-export function spokenWords(lines: { text: string }[]) {
-  return lines.reduce((n, l) => n + l.text.split(/[\s።፣፤፥፦]+/u).filter(Boolean).length, 0);
-}
+import { SPEECH_MAX_SECONDS, SPEECH_MIN_SECONDS, SPEECH_TARGET_SECONDS, WORDS_HINT, speechSeconds, spokenWords } from "../adLength";
 
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
@@ -64,7 +58,8 @@ const SYSTEM = `You are the head copywriter of ${COMPANY.name}, a media and prom
 
 Rules for every script:
 - Write all spoken lines in natural, everyday Amharic (Ge'ez script) that listeners in Hawassa and Shashemene understand. Avoid stiff, translated-sounding phrasing.
-- The finished spot must be 60 seconds or less in total, including the music at the start and end. So the spoken words must fit in about 50 seconds: at most ${MAX_WORDS} Amharic words across all lines together. Count them. Be strict: a spot over 60 seconds cannot air.
+- The finished spot is exactly one minute: about 2 seconds of music intro, the spoken lines, and about 3 seconds of musical ending, never over 60 seconds. So the spoken lines must take about ${SPEECH_TARGET_SECONDS} seconds at a natural radio pace (between ${SPEECH_MIN_SECONDS} and ${SPEECH_MAX_SECONDS} seconds), which is usually ${WORDS_HINT} Amharic words across all lines together. Use the whole minute: a script that is too short wastes paid airtime, and one that is too long cannot air.
+- Structure it like a professional radio ad: a hook in the first 5 seconds, the main message and benefits in the middle, the offer, then the call to action with the business name and contact details at the end (say the phone number twice if there is room).
 - Say the business name at least twice and end with a clear call to action that includes the contact details exactly as given (write phone numbers so they are read digit groups, as an announcer would say them).
 - Use only facts from the brief and attached documents. Never invent prices, discounts, awards, health claims or guarantees. If something is missing, write around it.
 - Respect the words-to-avoid list and the partner's pronunciation notes.
@@ -156,7 +151,7 @@ export async function writeScripts(
     if (response.stop_reason === "max_tokens" || !response.parsed_output) {
       return { error: "The scripts came back incomplete. Please try again." };
     }
-    const option = await fitToMinute(response.parsed_output.options[0], (o) => shortenWithClaude(client, o));
+    const option = await fitToMinute(response.parsed_output.options[0], (o) => resizeWithClaude(client, o));
     return { options: [option], company: response.parsed_output.company };
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError) return { error: "The Anthropic API key is missing or wrong." };
@@ -166,11 +161,16 @@ export async function writeScripts(
   }
 }
 
-function shortenAsk(o: ScriptOption) {
-  return `This 60-second radio script has ${spokenWords(o.lines)} spoken Amharic words, which is too long: the finished spot, with music in and out, must be 60 seconds or less. Rewrite it to at most ${MAX_WORDS - 10} spoken words in total. Keep the business name (said at least twice), the offer and the contact details exactly; cut everything else that is not essential. Keep the same characters, style and music mood.\n\n${JSON.stringify(o)}`;
+function resizeAsk(o: ScriptOption) {
+  const secs = Math.round(speechSeconds(o.lines));
+  const words = spokenWords(o.lines);
+  const tooLong = secs > SPEECH_MAX_SECONDS;
+  return tooLong
+    ? `This 60-second radio script takes about ${secs} seconds to say (${words} Amharic words), which is too long: with the music intro and ending the spot must stay under 60 seconds. Rewrite it to take about ${SPEECH_TARGET_SECONDS} seconds (roughly ${Math.round((words * SPEECH_TARGET_SECONDS) / secs)} words). Keep the business name (said at least twice), the offer and the contact details exactly; cut what is least essential. Keep the same characters, style and music mood.\n\n${JSON.stringify(o)}`
+    : `This 60-second radio script takes only about ${secs} seconds to say (${words} Amharic words), so the paid minute is not filled. Rewrite it to take about ${SPEECH_TARGET_SECONDS} seconds (roughly ${Math.round((words * SPEECH_TARGET_SECONDS) / Math.max(secs, 1))} words): develop the hook and the benefits, add a line or two of natural dialogue or detail, and repeat the call to action with the phone number. Use only facts already in the script and the material; do not invent prices, offers or claims. Keep the same characters, style and music mood.\n\n${JSON.stringify(o)}`;
 }
 
-async function shortenWithClaude(client: Anthropic, o: ScriptOption): Promise<ScriptOption | null> {
+async function resizeWithClaude(client: Anthropic, o: ScriptOption): Promise<ScriptOption | null> {
   try {
     const r = await client.beta.messages.parse({
       model: "claude-opus-5-5",
@@ -179,7 +179,7 @@ async function shortenWithClaude(client: Anthropic, o: ScriptOption): Promise<Sc
       fallbacks: "default",
       output_config: { effort: "medium", format: betaZodOutputFormat(Option) },
       system: SYSTEM,
-      messages: [{ role: "user", content: shortenAsk(o) }],
+      messages: [{ role: "user", content: resizeAsk(o) }],
     });
     return r.stop_reason === "refusal" ? null : r.parsed_output ?? null;
   } catch {
@@ -187,14 +187,20 @@ async function shortenWithClaude(client: Anthropic, o: ScriptOption): Promise<Sc
   }
 }
 
-// Up to two shortening passes when the script is too long for 1 minute; the estimate follows the word count.
-async function fitToMinute(o: ScriptOption, shorten: (o: ScriptOption) => Promise<ScriptOption | null>) {
+// Up to two passes to bring the speech to about 52 seconds: lengthen when it leaves the minute
+// half-empty, shorten when it would not fit. Keeps whichever version is closest to the target.
+async function fitToMinute(o: ScriptOption, resize: (o: ScriptOption) => Promise<ScriptOption | null>) {
+  const off = (x: ScriptOption) => Math.abs(speechSeconds(x.lines) - SPEECH_TARGET_SECONDS);
+  const ok = (x: ScriptOption) => {
+    const s = speechSeconds(x.lines);
+    return s >= SPEECH_MIN_SECONDS && s <= SPEECH_MAX_SECONDS;
+  };
   let cur = o;
-  for (let i = 0; i < 2 && spokenWords(cur.lines) > MAX_WORDS; i++) {
-    const shorter = await shorten(cur);
-    if (shorter && spokenWords(shorter.lines) < spokenWords(cur.lines)) cur = shorter;
+  for (let i = 0; i < 2 && !ok(cur); i++) {
+    const next = await resize(cur);
+    if (next && speechSeconds(next.lines) <= SPEECH_MAX_SECONDS + 3 && off(next) < off(cur)) cur = next;
   }
-  return { ...cur, estimated_seconds: Math.round(spokenWords(cur.lines) / 2) };
+  return { ...cur, estimated_seconds: Math.round(speechSeconds(cur.lines)) };
 }
 
 async function docText(f: BriefFile): Promise<string | null> {
@@ -221,7 +227,7 @@ async function writeWithGemini(brief: AdBrief & { files: BriefFile[] }, partner:
   const res = await geminiStructured(ScriptSet, SYSTEM, parts);
   if ("error" in res) return res;
   const option = await fitToMinute(res.options[0], async (o) => {
-    const r = await geminiStructured(Option, SYSTEM, [{ text: shortenAsk(o) }]);
+    const r = await geminiStructured(Option, SYSTEM, [{ text: resizeAsk(o) }]);
     return "error" in r ? null : r;
   });
   return { options: [option], company: res.company };

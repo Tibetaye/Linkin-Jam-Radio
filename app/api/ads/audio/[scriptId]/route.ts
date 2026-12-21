@@ -3,8 +3,8 @@ import { db } from "@/lib/db";
 import { currentPartnerUser, currentStaff } from "@/lib/auth";
 import { audioResponse, unauthorized } from "@/lib/audioResponse";
 
-// The mixer encodes MP3 at a constant 128 kbps, so the size gives the length.
-const KBPS = 128;
+// The mixer encodes MP3 at a constant 192 kbps, so the size gives the length.
+const KBPS = 192;
 const MAX_MS = 60_000;
 
 export async function GET(_req: Request, { params }: { params: Promise<{ scriptId: string }> }) {
