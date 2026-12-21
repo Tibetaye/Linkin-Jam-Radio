@@ -1,10 +1,13 @@
 import { db } from "@/lib/db";
 import { geminiConfigured, geminiStructured } from "@/lib/ai/gemini";
 import { gatherFeeds } from "@/lib/ai/feeds";
+import { findWeeklyTopics } from "@/lib/ai/programWriter";
+import { todayIso } from "@/lib/dates";
 import { azureConfigured, elevenConfigured } from "@/lib/ai/voices";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 // Public status: which services are set up, and whether the Gemini key really answers.
 // The real Gemini check runs at most once every 10 minutes; no keys or data are shown.
@@ -55,7 +58,24 @@ export async function GET(req: Request) {
       for (const i of items) feeds[`${kind}: ${i.outlet}`] = (feeds[`${kind}: ${i.outlet}`] ?? 0) + 1;
     }
   }
+  // Temporary: ?probe=program finds this week's topics once (cached 10 minutes), to check the free route end to end.
+  let program: unknown = null;
+  if (geminiConfigured() && new URL(req.url).searchParams.get("probe") === "program") {
+    const cached = await db.appSetting.findUnique({ where: { key: "healthProgram" } });
+    const c = cached ? (JSON.parse(cached.value) as { at: number; result: unknown }) : null;
+    if (c && Date.now() - c.at < 600_000) program = c.result;
+    else {
+      await db.appSetting.upsert({ where: { key: "healthProgram" }, create: { key: "healthProgram", value: JSON.stringify({ at: Date.now(), result: "running" }) }, update: { value: JSON.stringify({ at: Date.now(), result: "running" }) } });
+      const r = await findWeeklyTopics("SAT", todayIso());
+      program = "error" in r ? r.error : r.topics.map((t) => t);
+      const value = JSON.stringify({ at: Date.now(), result: program });
+      await db.appSetting.upsert({ where: { key: "healthProgram" }, create: { key: "healthProgram", value }, update: { value } });
+    }
+  }
+  const dbVars = Object.keys(process.env).filter((k) => /DATABASE|POSTGRES|PRISMA/.test(k)).sort();
   return Response.json({
+    program,
+    dbVars,
     feeds,
     writing: process.env.ANTHROPIC_API_KEY ? "claude" : geminiConfigured() ? "gemini" : "none",
     geminiWorks,

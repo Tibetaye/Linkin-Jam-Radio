@@ -8,7 +8,7 @@ function datasourceUrl(): string | undefined {
   const url = process.env.DATABASE_URL;
   if (!url || !/^postgres(ql)?:\/\//.test(url) || /[?&]connection_limit=/.test(url)) return url;
   const sep = url.includes("?") ? "&" : "?";
-  return `${url}${sep}connection_limit=2&pool_timeout=20`;
+  return `${url}${sep}connection_limit=1&pool_timeout=20`;
 }
 
 export const db = globalForPrisma.prisma ?? new PrismaClient({ datasourceUrl: datasourceUrl() });
