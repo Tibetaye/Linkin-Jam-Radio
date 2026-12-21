@@ -1,6 +1,7 @@
 "use client";
 
 import type { TakeInfo } from "@/app/(app)/ads/actions";
+import { LineNote, type LineNoteT } from "./DirectorPanel";
 
 type Line = { speaker: string; text: string; cue: string };
 
@@ -25,6 +26,11 @@ export function Booth({
   onChoose,
   onDelete,
   busyTake,
+  note,
+  noteStale,
+  directorOn,
+  directing,
+  onDirect,
 }: {
   lines: Line[];
   line: number;
@@ -42,6 +48,11 @@ export function Booth({
   onChoose: (id: string) => void;
   onDelete: (id: string) => void;
   busyTake: string | null;
+  note: LineNoteT | null;
+  noteStale: boolean;
+  directorOn: boolean;
+  directing: string | null;
+  onDirect: () => void;
 }) {
   const l = lines[line];
   const next = lines[line + 1];
@@ -153,6 +164,20 @@ export function Booth({
           </p>
         </div>
       </div>
+
+      {/* the director's note for this line */}
+      {note && <LineNote n={note} stale={noteStale} />}
+      {directorOn && (has[line]) && (
+        <button
+          type="button"
+          onClick={onDirect}
+          disabled={directing !== null || live || phase === "saving"}
+          className="rounded bg-violet-700 px-2 py-1 text-xs font-semibold text-white hover:bg-violet-600 disabled:opacity-50"
+          data-testid="direct-take"
+        >
+          {directing === String(line) ? "🎬 Listening…" : "🎬 Ask the director about this take"}
+        </button>
+      )}
 
       {/* takes */}
       <div>

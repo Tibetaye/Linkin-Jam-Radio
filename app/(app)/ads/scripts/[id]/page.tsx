@@ -8,6 +8,7 @@ import { SPEECH_MAX_SECONDS, SPEECH_MIN_SECONDS, speechSeconds, spokenWords } fr
 import { appUrl } from "@/lib/appUrl";
 import { Studio } from "@/components/ads/studio/Studio";
 import { readMixSettings } from "@/lib/mixSettings";
+import { directorConfigured, type SavedNotes } from "@/lib/ai/director";
 import { PrintButton } from "../../../invoices/[id]/PrintButton";
 import { markApproved, saveScript, sendForApproval } from "../../actions";
 import { Notice, SCRIPT_STATUS, STYLE_LABEL } from "../../status";
@@ -151,6 +152,8 @@ export default async function ScriptPage({
           eleven={elevenConfigured()}
           exported={s.audio ? { seconds: s.audio.durationMs / 1000, at: s.audio.createdAt.getTime() } : null}
           downloadName={`${s.brief.partner.name} - ${s.title}`}
+          initialNotes={(s.directorNotes ?? null) as SavedNotes | null}
+          directorOn={directorConfigured()}
         />
       </section>
 

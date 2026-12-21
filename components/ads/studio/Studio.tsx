@@ -21,6 +21,9 @@ import { buildGraph, meterDb, prepareMix, renderMix, type Graph, type Prep } fro
 import { Booth, type BoothPhase } from "./Booth";
 import { Console } from "./Console";
 import { Timeline, fmt } from "./Timeline";
+import { DirectorPanel } from "./DirectorPanel";
+import { directorForm } from "./directorClient";
+import type { SavedNotes } from "@/lib/ai/director";
 
 type Line = { speaker: string; text: string; cue: string; sfx?: string };
 type Manifest = Awaited<ReturnType<typeof productionManifest>>;
@@ -36,6 +39,8 @@ export function Studio({
   eleven,
   exported,
   downloadName,
+  initialNotes,
+  directorOn,
 }: {
   scriptId: string;
   lines: Line[];
@@ -47,6 +52,8 @@ export function Studio({
   eleven: boolean;
   exported: { seconds: number; at: number } | null;
   downloadName: string;
+  initialNotes: SavedNotes | null;
+  directorOn: boolean;
 }) {
   const router = useRouter();
   const speakers = lines.map((l) => l.speaker);
@@ -68,6 +75,8 @@ export function Studio({
   const [elapsed, setElapsed] = useState(0);
   const [noise, setNoise] = useState<number | null>(null);
   const [busyTake, setBusyTake] = useState<string | null>(null);
+  const [notes, setNotes] = useState<SavedNotes | null>(initialNotes);
+  const [directing, setDirecting] = useState<string | null>(null);
 
   const ctxRef = useRef<AudioContext | null>(null);
   const graphRef = useRef<Graph | null>(null);
@@ -429,6 +438,30 @@ export function Studio({
     setBusyTake(null);
   }
 
+  // ---------- the production director ----------
+
+  const takeKeys: Record<number, string> = Object.fromEntries(
+    lines.map((_, i) => [i, takes.find((t) => t.lineIndex === i && t.starred && t.current)?.id ?? (has[i] ? "machine" : "")]),
+  );
+
+  async function direct(scope: "all" | number) {
+    const p = prepRef.current;
+    if (!p) return;
+    setError(null);
+    setDirecting(String(scope));
+    stopPlayback();
+    try {
+      const fd = await directorForm({ scope, prep: p, lines, settings: settingsRef.current, keys: takeKeys });
+      const res = await fetch(`/api/ads/director/${scriptId}`, { method: "POST", body: fd });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error ?? `The director could not review it (${res.status}).`);
+      setNotes(j.notes);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+    setDirecting(null);
+  }
+
   // ---------- export ----------
 
   async function exportMp3() {
@@ -551,6 +584,11 @@ export function Studio({
             onChoose={(id) => takeAction(id, chooseTake)}
             onDelete={(id) => takeAction(id, deleteTake)}
             busyTake={busyTake}
+            note={notes?.lines.find((n) => n.line === line + 1) ?? null}
+            noteStale={Boolean(notes) && notes!.takeKeys[line] !== undefined && notes!.takeKeys[line] !== takeKeys[line]}
+            directorOn={directorOn}
+            directing={directing}
+            onDirect={() => direct(line)}
           />
           <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-800 pt-3 text-xs sm:grid-cols-4">
             <div><p className="text-slate-500">Speech</p><p className="font-semibold text-white">{prep ? (prep.lineSeconds.reduce((a, b) => a + b, 0) / prep.plan.rate).toFixed(1) : "—"} s</p></div>
@@ -576,6 +614,19 @@ export function Studio({
           <p className="text-[11px] text-slate-500">Changes are heard while the mix plays and are saved with the ad. Double-click a fader to reset it.</p>
         </section>
       </div>
+
+      <DirectorPanel
+        notes={notes}
+        keys={takeKeys}
+        busy={directing}
+        configured={directorOn}
+        ready={Boolean(prep)}
+        onReview={() => direct("all")}
+        onPickLine={(i) => {
+          if (phase === "idle") setLine(i);
+          document.querySelector("[data-testid=booth]")?.scrollIntoView({ behavior: "smooth", block: "start" });
+        }}
+      />
 
       <section className="rounded-lg border border-slate-800 bg-slate-900/60 p-3">
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">

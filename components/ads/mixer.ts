@@ -256,3 +256,26 @@ export async function encodeMp3(buf: AudioBuffer): Promise<Blob> {
   if (end.length) parts.push(new Uint8Array(end));
   return new Blob(parts, { type: "audio/mpeg" });
 }
+
+// Small mono MP3 for the production director to listen to (22 kHz, 48 kbps).
+export async function encodeListenMp3(buf: AudioBuffer, kbps = 48): Promise<Blob> {
+  const rate = 22050;
+  const ctx = new OfflineAudioContext(1, Math.max(1, Math.ceil(buf.duration * rate)), rate);
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.connect(ctx.destination);
+  src.start();
+  const mono = (await ctx.startRendering()).getChannelData(0);
+  const { Mp3Encoder } = await import("@breezystack/lamejs");
+  const enc = new Mp3Encoder(1, rate, kbps);
+  const pcm = new Int16Array(mono.length);
+  for (let i = 0; i < mono.length; i++) pcm[i] = Math.max(-32768, Math.min(32767, Math.round(mono[i] * 32767)));
+  const parts: BlobPart[] = [];
+  for (let i = 0; i < pcm.length; i += 1152) {
+    const c = enc.encodeBuffer(pcm.subarray(i, i + 1152));
+    if (c.length) parts.push(new Uint8Array(c));
+  }
+  const end = enc.flush();
+  if (end.length) parts.push(new Uint8Array(end));
+  return new Blob(parts, { type: "audio/mpeg" });
+}

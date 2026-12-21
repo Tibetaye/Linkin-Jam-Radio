@@ -218,6 +218,7 @@ model AdScript {
   feedback      String?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
+  directorNotes Json?       // the production director's latest review (script, each take, the mix)
   mixSettings   Json?       // the studio mixer: faders, EQ, ducking, music choice (so a finished ad can be reopened and changed)
   lineAudio     LineAudio[]
   takes         LineTake[]
