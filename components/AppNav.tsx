@@ -4,14 +4,16 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 type Item = { href: string; label: string; am: string };
-type Entry = Item | { label: string; am: string; children: Item[] };
+type Section = { key: string; label: string; short: string; am: string; icon: string; children: Item[] };
 
-// Staff menu. Grouped buttons open their first page and show tabs for the rest.
-export const NAV: Entry[] = [
-  { href: "/", label: "Dashboard", am: "ዳሽቦርድ" },
+// Five task-based sections. Each opens its first page; tabs at the top of the page switch within it.
+export const SECTIONS: Section[] = [
   {
-    label: "Program & ads",
-    am: "ፕሮግራምና ማስታወቂያ",
+    key: "home", label: "Home", short: "Home", am: "መነሻ", icon: "home",
+    children: [{ href: "/", label: "Home", am: "መነሻ" }],
+  },
+  {
+    key: "program", label: "Program & ads", short: "Program", am: "ፕሮግራምና ማስታወቂያ", icon: "mic",
     children: [
       { href: "/calendar", label: "Ad calendar", am: "የማስታወቂያ ቀን መቁጠሪያ" },
       { href: "/program", label: "Weekly programs", am: "የሳምንቱ ፕሮግራሞች" },
@@ -19,39 +21,66 @@ export const NAV: Entry[] = [
     ],
   },
   {
-    label: "Partners",
-    am: "አጋሮች",
+    key: "partners", label: "Partners", short: "Partners", am: "አጋሮች", icon: "users",
     children: [
       { href: "/partners", label: "Partners", am: "አጋሮች" },
       { href: "/partner-logins", label: "Partner logins", am: "የአጋሮች መግቢያ" },
     ],
   },
-  { href: "/contracts", label: "Contracts", am: "ውሎች" },
-  { href: "/invoices", label: "Invoices", am: "ደረሰኞች" },
-  { href: "/messages", label: "Messages", am: "መልዕክቶች" },
-  { href: "/letters", label: "Letters", am: "ደብዳቤዎች" },
-  { href: "/packages", label: "Sponsorship packages", am: "የስፖንሰርሺፕ ጥቅሎች" },
-  { href: "/staff", label: "Staff", am: "ሰራተኞች" },
+  {
+    key: "sales", label: "Sales & billing", short: "Sales", am: "ሽያጭና ክፍያ", icon: "receipt",
+    children: [
+      { href: "/sponsorship", label: "Sponsorship packages", am: "የስፖንሰርሺፕ ጥቅሎች" },
+      { href: "/contracts", label: "Contracts", am: "ውሎች" },
+      { href: "/invoices", label: "Invoices", am: "ደረሰኞች" },
+    ],
+  },
+  {
+    key: "messages", label: "Messages & letters", short: "Messages", am: "መልዕክትና ደብዳቤ", icon: "mail",
+    children: [
+      { href: "/messages", label: "Messages", am: "መልዕክቶች" },
+      { href: "/letters", label: "Letters", am: "ደብዳቤዎች" },
+    ],
+  },
 ];
 
-const isOn = (path: string, href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(href + "/"));
+const ICONS: Record<string, string> = {
+  home: "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z",
+  mic: "M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V21h2v-3.1A7 7 0 0 0 19 11z",
+  users: "M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 9a7 7 0 0 1 14 0v1H2zm15.5-9a3.5 3.5 0 1 0-1.4-6.7A6 6 0 0 1 16 10.2a3.5 3.5 0 0 0 1.5.8ZM18 14.2A8.9 8.9 0 0 1 20.9 21H23v-1a5.5 5.5 0 0 0-5-5.5z",
+  receipt: "M5 2h14v20l-3-2-2 2-2-2-2 2-2-2-3 2zm3 5v2h8V7zm0 4v2h8v-2zm0 4v2h5v-2z",
+  mail: "M3 5h18a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm1 2.4V17h16V7.4l-8 5.2z",
+};
 
-export function SideNav() {
-  const path = usePathname();
+function Icon({ name, className = "h-5 w-5" }: { name: string; className?: string }) {
   return (
-    <nav className="flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:overflow-visible">
-      {NAV.map((n) => {
-        const href = "children" in n ? n.children[0].href : n.href;
-        const on = "children" in n ? n.children.some((c) => isOn(path, c.href)) : isOn(path, n.href);
+    <svg viewBox="0 0 24 24" className={`${className} fill-current`} aria-hidden>
+      <path d={ICONS[name]} />
+    </svg>
+  );
+}
+
+const isOn = (path: string, href: string) => (href === "/" ? path === "/" : path === href || path.startsWith(href + "/"));
+const sectionOf = (path: string) => SECTIONS.find((s) => s.children.some((c) => isOn(path, c.href)));
+
+// Computer: menu down the left side.
+export function SideNav() {
+  const active = sectionOf(usePathname());
+  return (
+    <nav className="hidden flex-col gap-1 px-2 md:flex" aria-label="Main menu">
+      {SECTIONS.map((s) => {
+        const on = active?.key === s.key;
         return (
           <Link
-            key={n.label}
-            href={href}
-            className={`whitespace-nowrap rounded-lg px-3 py-2 text-sm hover:bg-brand-soft ${on ? "bg-brand-soft" : ""}`}
+            key={s.key}
+            href={s.children[0].href}
+            aria-current={on ? "page" : undefined}
+            className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-brand-soft ${on ? "bg-brand-soft text-brand-dark" : "text-ink"}`}
           >
-            <span className="block font-medium">{n.label}</span>
-            <span className="hidden text-xs text-slate-500 md:block">
-              {n.am}
+            <Icon name={s.icon} />
+            <span>
+              <span className="block font-medium">{s.label}</span>
+              <span className="block text-xs text-slate-500">{s.am}</span>
             </span>
           </Link>
         );
@@ -60,20 +89,47 @@ export function SideNav() {
   );
 }
 
-// Tabs at the top of a page that belongs to a group.
+// Phone: the same five sections in a bar at the bottom, within reach of the thumb.
+export function BottomNav() {
+  const active = sectionOf(usePathname());
+  return (
+    <nav
+      className="no-print fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-slate-200 bg-white pb-[env(safe-area-inset-bottom)] md:hidden"
+      aria-label="Main menu"
+    >
+      {SECTIONS.map((s) => {
+        const on = active?.key === s.key;
+        return (
+          <Link
+            key={s.key}
+            href={s.children[0].href}
+            aria-current={on ? "page" : undefined}
+            className={`flex flex-col items-center gap-0.5 py-2 text-[11px] font-medium ${on ? "text-brand-dark" : "text-slate-500"}`}
+          >
+            <span className={`rounded-full px-4 py-1 ${on ? "bg-brand-soft" : ""}`}><Icon name={s.icon} /></span>
+            {s.short}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+// Tabs at the top of a page whose section has more than one page.
 export function GroupTabs() {
   const path = usePathname();
-  const group = NAV.find((n) => "children" in n && n.children.some((c) => isOn(path, c.href)));
-  if (!group || !("children" in group)) return null;
+  const section = sectionOf(path);
+  if (!section || section.children.length < 2) return null;
   return (
-    <div className="no-print mb-6 flex gap-1 overflow-x-auto border-b border-slate-200">
-      {group.children.map((c) => {
+    <div className="no-print -mx-4 mb-6 flex gap-1 overflow-x-auto border-b border-slate-200 px-4 md:mx-0 md:px-0">
+      {section.children.map((c) => {
         const on = isOn(path, c.href);
         return (
           <Link
             key={c.href}
             href={c.href}
-            className={`-mb-px whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium ${on ? "border-brand text-brand-dark" : "border-transparent text-slate-600 hover:text-ink"}`}
+            aria-current={on ? "page" : undefined}
+            className={`-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium ${on ? "border-brand text-brand-dark" : "border-transparent text-slate-600 hover:text-ink"}`}
           >
             {c.label}
             <span className="ml-1 hidden text-xs text-slate-500 sm:inline">{c.am}</span>

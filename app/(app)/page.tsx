@@ -43,8 +43,24 @@ export default async function Dashboard() {
 
   return (
     <div>
-      <PageHeader title="Dashboard" am="ዳሽቦርድ" />
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <PageHeader title="Home" am="መነሻ" />
+      <section className="mb-6" aria-label="Quick actions">
+        <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Start a task</h2>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {[
+            { href: "/program", label: "Prepare this week’s program", am: "የሳምንቱን ፕሮግራም አዘጋጅ" },
+            { href: "/ads/new", label: "Make a 1-minute ad", am: "የ1 ደቂቃ ማስታወቂያ ስራ" },
+            { href: "/contracts/new", label: "New sponsor contract", am: "አዲስ ውል" },
+            { href: "/letters/new", label: "Write a letter", am: "ደብዳቤ ጻፍ" },
+          ].map((a) => (
+            <Link key={a.href} href={a.href} className="card !p-4 hover:border-brand">
+              <span className="block font-semibold text-brand-dark">{a.label}</span>
+              <span className="block text-xs text-slate-500">{a.am}</span>
+            </Link>
+          ))}
+        </div>
+      </section>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Stat label="Ad slots booked this week" value={`${weekBookings.length} / ${totalSlots}`} href="/calendar" />
         <Stat label="Partners" value={partnerCount} href="/partners" />
         <Stat label="Unpaid invoices" value={formatEtb(outstanding)} href="/invoices" tone={overdue.length ? "red" : undefined} />
