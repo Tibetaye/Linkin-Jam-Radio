@@ -35,6 +35,50 @@ export type Prep = {
   voiceLufs: number; // loudness of the processed voices
 };
 
+// Gentle noise gate (downward expander) for each recording: between words, room noise and hiss are
+// turned down by up to 12 dB, so the compressor and levelling do not bring them up. Speech is untouched.
+export function gate(b: AudioBuffer): AudioBuffer {
+  const fs = b.sampleRate;
+  const win = Math.max(1, Math.floor(fs * 0.01));
+  const chans = Array.from({ length: b.numberOfChannels }, (_, c) => b.getChannelData(c));
+  const frames = Math.ceil(b.length / win);
+  const env = new Float32Array(frames);
+  for (let f = 0; f < frames; f++) {
+    let p = 0;
+    const a = f * win;
+    const z = Math.min(b.length, a + win);
+    for (let i = a; i < z; i++) p += chans[0][i] * chans[0][i];
+    env[f] = 10 * Math.log10(Math.max(p / Math.max(1, z - a), 1e-12));
+  }
+  const sorted = Array.from(env).sort((x, y) => x - y);
+  const floor = sorted[Math.floor(sorted.length * 0.1)] ?? -90;
+  const loud = sorted[Math.floor(sorted.length * 0.9)] ?? -20;
+  if (loud - floor < 15) return b; // no clear gap between speech and noise: leave it alone
+  const threshold = floor + Math.min(12, (loud - floor) * 0.4);
+  const target = new Float32Array(frames);
+  let hold = 0;
+  for (let f = 0; f < frames; f++) {
+    if (env[f] >= threshold) hold = 6; // keep open 60 ms after speech
+    else if (hold > 0) hold--;
+    const under = hold > 0 ? 0 : Math.min(12, (threshold - env[f]) * 1); // 1:2 expansion, at most -12 dB
+    target[f] = Math.pow(10, -under / 20);
+  }
+  const out = new AudioBuffer({ length: b.length, numberOfChannels: b.numberOfChannels, sampleRate: fs });
+  const att = 1 - Math.exp(-1 / (fs * 0.003));
+  const rel = 1 - Math.exp(-1 / (fs * 0.12));
+  for (let c = 0; c < chans.length; c++) {
+    const d = chans[c];
+    const o = out.getChannelData(c);
+    let g = 1;
+    for (let i = 0; i < b.length; i++) {
+      const t = target[Math.min(frames - 1, Math.floor(i / win))];
+      g += (t - g) * (t > g ? att : rel); // open fast, close slowly
+      o[i] = d[i] * g;
+    }
+  }
+  return out;
+}
+
 // ---------- preparation (decode, trim, level, place, find speech) ----------
 
 export async function prepareMix(opts: {
@@ -46,7 +90,7 @@ export async function prepareMix(opts: {
   mood: string;
 }): Promise<Prep> {
   const scratch = new OfflineAudioContext(2, RATE, RATE);
-  const voices = opts.voices.map((b) => (b ? trimSilence(scratch, b) : null));
+  const voices = opts.voices.map((b) => (b ? gate(trimSilence(scratch, b)) : null));
   const lineSeconds = voices.map((b, i) => b?.duration ?? opts.estSeconds[i]);
   const plan = planTiming(lineSeconds);
   const { lead, gap, rate } = plan;

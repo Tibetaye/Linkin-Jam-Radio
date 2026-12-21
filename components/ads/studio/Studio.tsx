@@ -354,7 +354,9 @@ export function Studio({
     stopPlayback();
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: false },
+        // Studio capture: the phone's call filters (noise suppression, echo cancelling, auto gain) make voices
+        // sound watery and pumped, so they are off; room noise is cleaned gently in the mix instead.
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1, sampleRate: 48000 },
       });
       micStream.current = stream;
       const ctx = ensureCtx();
@@ -384,8 +386,9 @@ export function Studio({
         }
       }
       setNoise(loudest);
-      const type = ["audio/webm;codecs=opus", "audio/mp4", "audio/webm"].find((t) => MediaRecorder.isTypeSupported(t));
-      const r = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+      // iPhone: AAC in MP4; other browsers: Opus. High bit rate so the recording is not squashed.
+      const type = ["audio/mp4;codecs=mp4a.40.2", "audio/mp4", "audio/webm;codecs=opus", "audio/webm"].find((t) => MediaRecorder.isTypeSupported(t));
+      const r = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), audioBitsPerSecond: 256000 });
       const chunks: Blob[] = [];
       r.ondataavailable = (e) => e.data.size && chunks.push(e.data);
       const i = line;
