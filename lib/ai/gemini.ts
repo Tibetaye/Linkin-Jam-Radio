@@ -7,8 +7,16 @@ import { z } from "zod";
 // use prompts to improve its products, so nothing confidential should go into a brief.
 const MODEL = () => process.env.GEMINI_MODEL || "gemini-flash-latest";
 
+// Accepts the key under GEMINI_API_KEY, or a close spelling typed in the hosting settings
+// (e.g. "GEMINI_API_Key" or "GEMENI_API_KEY").
+export function geminiKey(): string | undefined {
+  if (process.env.GEMINI_API_KEY) return process.env.GEMINI_API_KEY.trim();
+  const name = Object.keys(process.env).find((k) => /^GEM[A-Z]*APIKEY$/.test(k.toUpperCase().replace(/[^A-Z]/g, "")));
+  return name ? process.env[name]?.trim() : undefined;
+}
+
 export function geminiConfigured() {
-  return Boolean(process.env.GEMINI_API_KEY);
+  return Boolean(geminiKey());
 }
 
 type Fail = { error: string };
@@ -24,7 +32,7 @@ function geminiError(e: unknown): Fail {
 }
 
 function client() {
-  return new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY, apiVersion: "v1beta" });
+  return new GoogleGenAI({ apiKey: geminiKey(), apiVersion: "v1beta" });
 }
 
 // A file the partner supplied, passed to Gemini as-is (PDF, image) or as text.
