@@ -10,6 +10,7 @@ import { elevenConfigured, fallbackVoices, lineHash, musicBed, recordedHash, sou
 import { queuePartnerMessage } from "@/lib/messages";
 import { appUrl } from "@/lib/appUrl";
 import { COMPANY } from "@/lib/company";
+import { MixSettingsSchema, readMixSettings } from "@/lib/mixSettings";
 
 const MAX_UPLOAD = 4 * 1024 * 1024;
 const OK_TYPES = [
@@ -366,7 +367,10 @@ export async function produceEffectsAndMusic(scriptId: string): Promise<Step> {
       where: { scriptId, kind: "SFX", lineIndex: { notIn: lines.map((l, i) => ((l.sfx ?? "").trim() ? i : -2)) } },
     });
   }
-  if (!s.musicId && !eleven && !s.clips.some((c) => c.kind === "MUSIC")) {
+  const builtIn = readMixSettings(s.mixSettings, []).music.builtIn;
+  if (builtIn) {
+    // the built-in music bed is made in the browser
+  } else if (!s.musicId && !eleven && !s.clips.some((c) => c.kind === "MUSIC")) {
     // Free route: use one of your uploaded music tracks, matching the mood when possible.
     const tracks = await db.musicTrack.findMany({ select: { id: true, mood: true }, orderBy: { createdAt: "asc" } });
     const pick = tracks.find((t) => t.mood === s.musicMood) ?? tracks[0];
@@ -397,18 +401,36 @@ export async function productionManifest(scriptId: string) {
         const c = s.clips.find((x) => x.kind === "MUSIC");
         return c ? `/api/ads/clip/${c.id}?v=${v}` : null;
       })();
+  const settings = readMixSettings(s.mixSettings, [...new Set(lines.map((l) => l.speaker))]);
   return {
     mood: s.musicMood ?? "warm",
+    speakers: lines.map((l) => l.speaker),
+    // a line counts as ready when its recording is for the current text, or a machine voice was made for it
+    has: lines.map((l, i) => {
+      const a = s.lineAudio.find((x) => x.lineIndex === i);
+      return Boolean(a) && (a!.textHash === recordedHash(l.text) || !a!.textHash.startsWith("rec:"));
+    }),
     lines: lines.map((_, i) => `/api/ads/line/${scriptId}/${i}?v=${v}`),
     sfx: lines.map((_, i) => {
       const c = s.clips.find((x) => x.kind === "SFX" && x.lineIndex === i);
       return c ? `/api/ads/clip/${c.id}?v=${v}` : null;
     }),
-    music,
+    music: settings.music.builtIn ? null : music,
+    settings,
   };
 }
 
-// A voice actor records one line in the browser. Replaces any made voice for that line.
+// ----- The studio: takes, mixer settings, music choice -----
+
+async function applyTake(take: { scriptId: string; lineIndex: number; textHash: string; mime: string; data: Uint8Array<ArrayBuffer> }) {
+  await db.lineAudio.upsert({
+    where: { scriptId_lineIndex: { scriptId: take.scriptId, lineIndex: take.lineIndex } },
+    create: { scriptId: take.scriptId, lineIndex: take.lineIndex, textHash: take.textHash, mime: take.mime, data: take.data },
+    update: { textHash: take.textHash, mime: take.mime, data: take.data },
+  });
+}
+
+// A voice actor records one line in the voice booth. Every recording is kept as a take; the newest is used.
 export async function saveRecordedLine(fd: FormData): Promise<Step> {
   await requireStaff();
   const scriptId = String(fd.get("scriptId"));
@@ -422,11 +444,109 @@ export async function saveRecordedLine(fd: FormData): Promise<Step> {
   const data = new Uint8Array(await file.arrayBuffer());
   const mime = (file.type || "audio/webm").split(";")[0];
   const textHash = recordedHash(lines[i].text);
-  await db.lineAudio.upsert({
-    where: { scriptId_lineIndex: { scriptId, lineIndex: i } },
-    create: { scriptId, lineIndex: i, textHash, mime, data },
-    update: { textHash, mime, data },
+  const durationMs = Math.max(0, Math.min(600000, Math.round(Number(fd.get("durationMs") ?? 0)) || 0));
+  await db.$transaction([
+    db.lineTake.updateMany({ where: { scriptId, lineIndex: i }, data: { starred: false } }),
+    db.lineTake.create({ data: { scriptId, lineIndex: i, textHash, mime, data, durationMs, starred: true } }),
+  ]);
+  await applyTake({ scriptId, lineIndex: i, textHash, mime, data });
+  return { ok: true };
+}
+
+export type TakeInfo = { id: string; lineIndex: number; takeNo: number; durationMs: number; starred: boolean; current: boolean };
+
+export async function listTakes(scriptId: string): Promise<TakeInfo[]> {
+  await requireStaff();
+  const s = await db.adScript.findUniqueOrThrow({ where: { id: scriptId } });
+  const lines = s.lines as Line[];
+  let takes = await db.lineTake.findMany({
+    where: { scriptId },
+    select: { id: true, lineIndex: true, durationMs: true, starred: true, textHash: true, createdAt: true },
+    orderBy: { createdAt: "asc" },
   });
-  revalidatePath(`/ads/scripts/${scriptId}`);
+  // Recordings made before the studio existed become take 1.
+  const old = await db.lineAudio.findMany({ where: { scriptId, textHash: { startsWith: "rec:" } } });
+  const missing = old.filter((a) => !takes.some((t) => t.lineIndex === a.lineIndex));
+  if (missing.length) {
+    await db.lineTake.createMany({
+      data: missing.map((a) => ({ scriptId, lineIndex: a.lineIndex, textHash: a.textHash, mime: a.mime, data: a.data, starred: true })),
+    });
+    takes = await db.lineTake.findMany({
+      where: { scriptId },
+      select: { id: true, lineIndex: true, durationMs: true, starred: true, textHash: true, createdAt: true },
+      orderBy: { createdAt: "asc" },
+    });
+  }
+  const count: Record<number, number> = {};
+  return takes.map((t) => ({
+    id: t.id,
+    lineIndex: t.lineIndex,
+    takeNo: (count[t.lineIndex] = (count[t.lineIndex] ?? 0) + 1),
+    durationMs: t.durationMs,
+    starred: t.starred,
+    current: Boolean(lines[t.lineIndex]) && t.textHash === recordedHash(lines[t.lineIndex].text),
+  }));
+}
+
+// ★ Keep this take: it becomes the recording used in the mix.
+export async function chooseTake(takeId: string): Promise<Step> {
+  await requireStaff();
+  const t = await db.lineTake.findUnique({ where: { id: takeId } });
+  if (!t) return { ok: false, error: "That take no longer exists." };
+  const s = await db.adScript.findUniqueOrThrow({ where: { id: t.scriptId } });
+  const line = (s.lines as Line[])[t.lineIndex];
+  if (!line || t.textHash !== recordedHash(line.text)) {
+    return { ok: false, error: "This take was recorded for an older version of the line. Record it again." };
+  }
+  await db.$transaction([
+    db.lineTake.updateMany({ where: { scriptId: t.scriptId, lineIndex: t.lineIndex }, data: { starred: false } }),
+    db.lineTake.update({ where: { id: t.id }, data: { starred: true } }),
+  ]);
+  await applyTake(t);
+  return { ok: true };
+}
+
+export async function deleteTake(takeId: string): Promise<Step> {
+  await requireStaff();
+  const t = await db.lineTake.findUnique({ where: { id: takeId } });
+  if (!t) return { ok: true };
+  await db.lineTake.delete({ where: { id: t.id } });
+  if (t.starred) {
+    const next = await db.lineTake.findFirst({
+      where: { scriptId: t.scriptId, lineIndex: t.lineIndex, textHash: t.textHash },
+      orderBy: { createdAt: "desc" },
+    });
+    if (next) {
+      await db.lineTake.update({ where: { id: next.id }, data: { starred: true } });
+      await applyTake(next);
+    } else {
+      await db.lineAudio.deleteMany({ where: { scriptId: t.scriptId, lineIndex: t.lineIndex, textHash: { startsWith: "rec:" } } });
+    }
+  }
+  return { ok: true };
+}
+
+export async function saveMixSettings(scriptId: string, settings: unknown): Promise<Step> {
+  await requireStaff();
+  const parsed = MixSettingsSchema.safeParse(settings);
+  if (!parsed.success) return { ok: false, error: "Those mixer settings could not be saved." };
+  await db.adScript.update({ where: { id: scriptId }, data: { mixSettings: parsed.data as Prisma.InputJsonValue } });
+  return { ok: true };
+}
+
+// Music for the ad: "auto" (matched by mood or made to fit), "builtin" (the built-in music bed), or one of your tracks.
+export async function setStudioMusic(scriptId: string, choice: string): Promise<Step> {
+  await requireStaff();
+  const s = await db.adScript.findUniqueOrThrow({ where: { id: scriptId } });
+  const lines = s.lines as Line[];
+  const settings = readMixSettings(s.mixSettings, [...new Set(lines.map((l) => l.speaker))]);
+  settings.music.builtIn = choice === "builtin";
+  let musicId: string | null = null;
+  if (choice !== "auto" && choice !== "builtin") {
+    const track = await db.musicTrack.findUnique({ where: { id: choice }, select: { id: true } });
+    if (!track) return { ok: false, error: "That music track no longer exists." };
+    musicId = track.id;
+  }
+  await db.adScript.update({ where: { id: scriptId }, data: { musicId, mixSettings: settings as Prisma.InputJsonValue } });
   return { ok: true };
 }

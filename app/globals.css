@@ -60,3 +60,9 @@ body {
     background: white;
   }
 }
+
+/* Studio mixer: vertical faders */
+.studio-fader {
+  writing-mode: vertical-lr;
+  direction: rtl;
+}

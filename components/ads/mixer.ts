@@ -21,7 +21,7 @@ export const RATE = 48000;
 export const LIMIT = 60;
 const TARGET_TOTAL = 59.5; // aim just under the minute
 const MAX_SPEEDUP = 1.08; // beyond this the voices start to sound unnatural
-const CEILING_DB = -1; // peak ceiling
+export const CEILING_DB = -1; // peak ceiling
 
 export type LoudnessTarget = -23 | -16;
 export const LOUDNESS_LABEL: Record<LoudnessTarget, string> = {
@@ -29,7 +29,7 @@ export const LOUDNESS_LABEL: Record<LoudnessTarget, string> = {
   [-16]: "Phone, WhatsApp and online (−16 LUFS)",
 };
 
-const db = (x: number) => Math.pow(10, x / 20);
+export const db = (x: number) => Math.pow(10, x / 20);
 
 // ---------- helpers ----------
 
@@ -93,7 +93,7 @@ export async function measureLufs(buf: AudioBuffer, from = 0, to = buf.duration)
 }
 
 // Look-ahead peak limiter: smooth gain reduction so no sample exceeds the ceiling.
-function limit(buf: AudioBuffer, ceiling: number) {
+export function limit(buf: AudioBuffer, ceiling: number) {
   const n = buf.length;
   const chans = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
   const need = new Float32Array(n);
@@ -233,166 +233,7 @@ export function overBy(lineSeconds: number[]) {
   return p.lead + speech / p.rate + p.gap * Math.max(0, lineSeconds.length - 1) + p.tail - LIMIT;
 }
 
-// ---------- the mix ----------
-
-export async function mixAd(opts: {
-  voices: AudioBuffer[];
-  effects: (AudioBuffer | null)[];
-  music: AudioBuffer | null;
-  mood: string;
-  loudness: LoudnessTarget;
-}): Promise<{ buffer: AudioBuffer; seconds: number; lufs: number; plan: Plan }> {
-  const scratch = new OfflineAudioContext(2, RATE, RATE);
-  const voices = opts.voices.map((b) => trimSilence(scratch, b));
-  const over = overBy(voices.map((b) => b.duration));
-  if (over > 0.01) {
-    throw new Error(
-      `The voices are ${over.toFixed(1)} seconds too long for a 1-minute spot with music. Shorten the script by about ${Math.ceil(over * 2.2) + 2} words (or record the lines a little faster), save, and produce again.`,
-    );
-  }
-  const plan = planTiming(voices.map((b) => b.duration));
-  const { lead, gap, tail, rate, total } = plan;
-  const frames = Math.ceil(total * RATE);
-
-  // 1. Voice bus: place the lines, then EQ and compress.
-  const starts: number[] = [];
-  let t = lead;
-  for (const b of voices) {
-    starts.push(t);
-    t += b.duration / rate + gap;
-  }
-  const speechEnd = t - gap;
-  const vctx = new OfflineAudioContext(2, frames, RATE);
-  const hpf = vctx.createBiquadFilter();
-  hpf.type = "highpass";
-  hpf.frequency.value = 90;
-  hpf.Q.value = 0.7;
-  const mud = vctx.createBiquadFilter();
-  mud.type = "peaking";
-  mud.frequency.value = 250;
-  mud.Q.value = 1;
-  mud.gain.value = -2;
-  const presence = vctx.createBiquadFilter();
-  presence.type = "peaking";
-  presence.frequency.value = 3200;
-  presence.Q.value = 0.9;
-  presence.gain.value = 3;
-  const air = vctx.createBiquadFilter();
-  air.type = "highshelf";
-  air.frequency.value = 10000;
-  air.gain.value = 1.5;
-  const comp = vctx.createDynamicsCompressor();
-  comp.threshold.value = -22;
-  comp.knee.value = 6;
-  comp.ratio.value = 3.5;
-  comp.attack.value = 0.005;
-  comp.release.value = 0.18;
-  hpf.connect(mud).connect(presence).connect(air).connect(comp).connect(vctx.destination);
-  voices.forEach((b, i) => {
-    const s = vctx.createBufferSource();
-    s.buffer = b;
-    s.playbackRate.value = rate;
-    s.connect(hpf);
-    s.start(starts[i]);
-  });
-  const voiceBus = await vctx.startRendering();
-
-  // 2. Where the voices are speaking (50 ms windows), for the ducking.
-  const win = Math.floor(RATE * 0.05);
-  const vd = voiceBus.getChannelData(0);
-  const env: number[] = [];
-  let vpeak = 0;
-  for (let s = 0; s < vd.length; s += win) {
-    let p = 0;
-    for (let i = s; i < Math.min(vd.length, s + win); i++) p += vd[i] * vd[i];
-    const r = Math.sqrt(p / win);
-    env.push(r);
-    vpeak = Math.max(vpeak, r);
-  }
-  const active = env.map((r) => r > vpeak * 0.08);
-  // hold: treat pauses shorter than 0.6 s as still speaking, so the music doesn't pump between words
-  const hold = Math.round(0.6 / 0.05);
-  const speaking = active.map((_, i) => active.slice(Math.max(0, i - hold), i + 1).some(Boolean) && active.slice(i, i + hold + 1).some(Boolean));
-
-  // 3. Music level from measured loudness: full = 3 dB under the voice, ducked = 17 dB under, pause = 10 dB under.
-  const music = opts.music ?? (await builtInMusic(total + 1, opts.mood));
-  const voiceLufs = await measureLufs(voiceBus, lead, speechEnd);
-  const musicLufs = await measureLufs(music, 0, Math.min(music.duration, 20));
-  const toLevel = (dbUnderVoice: number) => db(voiceLufs - dbUnderVoice - musicLufs);
-  const FULL = toLevel(3);
-  const DUCKED = toLevel(17);
-  const PAUSE = toLevel(10);
-
-  const ctx = new OfflineAudioContext(2, frames, RATE);
-  const vsrc = ctx.createBufferSource();
-  vsrc.buffer = voiceBus;
-  const glue = ctx.createDynamicsCompressor();
-  glue.threshold.value = -14;
-  glue.knee.value = 8;
-  glue.ratio.value = 2;
-  glue.attack.value = 0.02;
-  glue.release.value = 0.25;
-  glue.connect(ctx.destination);
-  vsrc.connect(glue);
-  vsrc.start(0);
-
-  for (let i = 0; i < opts.effects.length && i < starts.length; i++) {
-    const fx = opts.effects[i];
-    if (!fx) continue;
-    const s = ctx.createBufferSource();
-    s.buffer = fx;
-    const g = ctx.createGain();
-    g.gain.value = db(voiceLufs - 12 - (await measureLufs(fx))); // sound effects 12 dB under the voice
-    s.connect(g).connect(glue);
-    s.start(Math.max(0, starts[i] - 0.3));
-  }
-
-  const msrc = ctx.createBufferSource();
-  msrc.buffer = music;
-  msrc.loop = music.duration < total;
-  const mhp = ctx.createBiquadFilter();
-  mhp.type = "highpass";
-  mhp.frequency.value = 40;
-  const carve = ctx.createBiquadFilter();
-  carve.type = "peaking";
-  carve.frequency.value = 2500;
-  carve.Q.value = 0.8;
-  carve.gain.value = -4;
-  const mg = ctx.createGain();
-  msrc.connect(mhp).connect(carve).connect(mg).connect(glue);
-  // automation: fade in, full intro, duck under speech, lift in long pauses, swell for the ending, fade out
-  const g = mg.gain;
-  g.setValueAtTime(0, 0);
-  g.linearRampToValueAtTime(FULL, 0.4);
-  let level = FULL;
-  for (let i = 0; i < speaking.length; i++) {
-    const at = i * 0.05;
-    if (at < lead - 0.35 || at > speechEnd + 0.2) continue;
-    const want = speaking[i] ? DUCKED : PAUSE;
-    if (want !== level) {
-      g.setTargetAtTime(want, at, want < level ? 0.06 : 0.25); // fast duck, slow release
-      level = want;
-    }
-  }
-  g.setTargetAtTime(FULL, speechEnd + 0.15, 0.2);
-  const fadeStart = Math.max(speechEnd + 0.6, total - Math.min(1.8, tail * 0.6));
-  g.setValueAtTime(FULL, fadeStart);
-  g.linearRampToValueAtTime(0, total);
-  msrc.start(0);
-
-  const out = await ctx.startRendering();
-
-  // 4. Loudness to target, then the peak ceiling.
-  const measured = await measureLufs(out);
-  const gain = db(opts.loudness - measured);
-  for (let c = 0; c < out.numberOfChannels; c++) {
-    const d = out.getChannelData(c);
-    for (let i = 0; i < d.length; i++) d[i] *= gain;
-  }
-  limit(out, db(CEILING_DB));
-  const lufs = await measureLufs(out);
-  return { buffer: out, seconds: total, lufs, plan };
-}
+// ---------- the mix: see engine.ts ----------
 
 export async function encodeMp3(buf: AudioBuffer): Promise<Blob> {
   const { Mp3Encoder } = await import("@breezystack/lamejs");

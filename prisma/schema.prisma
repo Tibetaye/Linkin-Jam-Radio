@@ -218,7 +218,9 @@ model AdScript {
   feedback      String?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
+  mixSettings   Json?       // the studio mixer: faders, EQ, ducking, music choice (so a finished ad can be reopened and changed)
   lineAudio     LineAudio[]
+  takes         LineTake[]
   clips         SoundClip[]
   audio         AdAudio?
 }
@@ -234,6 +236,22 @@ model LineAudio {
   data      Bytes
 
   @@unique([scriptId, lineIndex])
+}
+
+// Every recording of a line in the studio's voice booth; the starred take is the one used in the mix
+model LineTake {
+  id         String   @id @default(cuid())
+  scriptId   String
+  script     AdScript @relation(fields: [scriptId], references: [id], onDelete: Cascade)
+  lineIndex  Int
+  textHash   String   // the line text it was recorded for
+  mime       String
+  data       Bytes
+  durationMs Int      @default(0)
+  starred    Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@index([scriptId, lineIndex])
 }
 
 // The finished, mixed spot (MP3)

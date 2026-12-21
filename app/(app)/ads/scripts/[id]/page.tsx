@@ -3,11 +3,11 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { Badge, PageHeader } from "@/components/ui";
 import { azureConfigured, elevenConfigured, recordedHash, ttsConfigured } from "@/lib/ai/voices";
-import { LineRecorder } from "@/components/ads/LineRecorder";
 import type { CompanyFactsT } from "@/lib/ai/scriptWriter";
 import { SPEECH_MAX_SECONDS, SPEECH_MIN_SECONDS, speechSeconds, spokenWords } from "@/lib/adLength";
 import { appUrl } from "@/lib/appUrl";
-import { Producer } from "@/components/ads/Producer";
+import { Studio } from "@/components/ads/studio/Studio";
+import { readMixSettings } from "@/lib/mixSettings";
 import { PrintButton } from "../../../invoices/[id]/PrintButton";
 import { markApproved, saveScript, sendForApproval } from "../../actions";
 import { Notice, SCRIPT_STATUS, STYLE_LABEL } from "../../status";
@@ -127,42 +127,32 @@ export default async function ScriptPage({
         })()}
       </section>
 
-      <section className="no-print card space-y-4">
-        <h2 className="font-semibold">The audio ad</h2>
-        {s.audio ? (
-          <div className="space-y-1">
-            <p className="text-sm">Ready for air: <b>{(s.audio.durationMs / 1000).toFixed(1)} seconds</b></p>
-            <audio controls src={`/api/ads/audio/${s.id}?v=${s.audio.createdAt.getTime()}`} className="w-full" data-testid="saved-mix" />
-            <a className="text-sm text-brand-dark underline" href={`/api/ads/audio/${s.id}`} download={`${s.brief.partner.name} - ${s.title}.mp3`}>Download MP3</a>
-          </div>
-        ) : (
-          <p className="text-sm text-slate-600">One button makes the voices and mixes them with the music the way a radio studio does: voice EQ and compression, music ducked under speech, broadcast loudness. The finished MP3 fills the minute and is never over 60 seconds.</p>
-        )}
-        <Producer scriptId={s.id} hasMix={Boolean(s.audio)} />
-        <p className="text-xs text-slate-500">
-          Lines your voice actors recorded below are used as they are.{" "}
-          {ttsConfigured()
-            ? <>Any other line is read by a voice from your <Link className="underline" href="/ads/voices">voice library</Link>{azureConfigured() && !elevenConfigured() ? " (free Azure voices: Mekdes and Ameha)" : ""}.</>
-            : "Every line needs a recording, because no voice service is set up."}{" "}
-          {elevenConfigured()
-            ? "Music is made to fit, unless you pick an uploaded track under “Edit”."
-            : <>Music comes from your <Link className="underline" href="/ads/music">uploaded tracks</Link>, matched to the mood.</>}
-        </p>
-      </section>
-
-      <details className="no-print card" open={!ttsConfigured()}>
-        <summary className="cursor-pointer font-semibold">Record the voices (free)</summary>
-        <p className="mt-2 text-sm text-slate-600">
-          Your voice actor reads each line into the microphone. Use a quiet room and hold the phone about a hand’s width away. Then press “Produce the 1-minute ad” above.
-        </p>
-        <div className="mt-3">
-          <LineRecorder
-            scriptId={s.id}
-            lines={lines.map((l) => ({ speaker: l.speaker, text: l.text }))}
-            recorded={lines.map((l, i) => s.lineAudio.find((a) => a.lineIndex === i)?.textHash === recordedHash(l.text))}
-          />
+      <section className="no-print space-y-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="font-semibold">Radio studio · the audio ad</h2>
+          <p className="text-xs text-slate-500">
+            {ttsConfigured()
+              ? <>Lines you don&apos;t record are read by your <Link className="underline" href="/ads/voices">voice library</Link>{azureConfigured() && !elevenConfigured() ? " (free Azure voices)" : ""}.</>
+              : "Record every line in the voice booth (no voice service is set up)."}{" "}
+            <Link className="underline" href="/ads/music">Upload music</Link>
+          </p>
         </div>
-      </details>
+        <Studio
+          scriptId={s.id}
+          lines={lines.map((l) => ({ speaker: l.speaker, text: l.text, cue: l.cue, sfx: l.sfx }))}
+          initialSettings={readMixSettings(s.mixSettings, usedSpeakers)}
+          initialHas={lines.map((l, i) => {
+            const a = s.lineAudio.find((x) => x.lineIndex === i);
+            return Boolean(a) && (a!.textHash === recordedHash(l.text) || !a!.textHash.startsWith("rec:"));
+          })}
+          musicChoice={readMixSettings(s.mixSettings, []).music.builtIn ? "builtin" : (s.musicId ?? "auto")}
+          tracks={sortedMusic}
+          tts={ttsConfigured()}
+          eleven={elevenConfigured()}
+          exported={s.audio ? { seconds: s.audio.durationMs / 1000, at: s.audio.createdAt.getTime() } : null}
+          downloadName={`${s.brief.partner.name} - ${s.title}`}
+        />
+      </section>
 
       <details className="no-print card">
         <summary className="cursor-pointer font-semibold">Edit the script, voices or music</summary>
