@@ -8,7 +8,8 @@ import { COMPANY } from "../company";
 const Line = z.object({
   speaker: z.string().describe("NARRATOR, or the exact name of one of the characters"),
   text: z.string().describe("What is spoken, in Amharic (Ge'ez script). Numbers and phone numbers written the way they are said."),
-  cue: z.string().describe("Sound or music cue for the producer in English, or an empty string"),
+  cue: z.string().describe("Producer note in English (delivery, music change), or an empty string"),
+  sfx: z.string().describe("A sound effect to play as this line starts, described in English for a sound-effect generator (e.g. 'busy Hawassa market, people chatting, distant car horn'), or an empty string. Use 1 to 3 in a drama, none or one in a narrated read."),
 });
 
 const Character = z.object({
@@ -27,7 +28,7 @@ const Option = z.object({
   english_summary: z.string().describe("Two or three sentences in English explaining the idea, for staff who check the script"),
 });
 
-export const ScriptSet = z.object({ options: z.array(Option) });
+export const ScriptSet = z.object({ options: z.array(Option).describe("Exactly one script") });
 export type ScriptOption = z.infer<typeof Option>;
 
 const SYSTEM = `You are the head copywriter of ${COMPANY.name}, a media and promotion company in Hawassa, Ethiopia. You write 60-second Amharic radio advertisements that air during the "${COMPANY.program}" on ${COMPANY.station}.
@@ -41,7 +42,7 @@ Rules for every script:
 - DRAMA: a short, lively scene with 2 or 3 named characters in an everyday Ethiopian setting, then a NARRATOR tag line with the business name and contact. NARRATED: one warm, professional announcer voice (speaker NARRATOR only) over music.
 - Put producer cues (music in, sound effects, music out) in the cue field in English, never in the spoken text.
 
-Write three clearly different creative options so staff can choose. Follow the requested style for all three unless the brief says "either", in which case write two dramas and one narrated read.`;
+Write ONE complete production script (a single option) that is ready to record: characters with clear voice descriptions, every spoken line, sound effects where they help the scene, and the music mood. Follow the requested style; if the brief says "either", choose the style that suits the business best.`;
 
 function briefText(brief: AdBrief, partner: Partner) {
   const rows: [string, string | null | undefined][] = [
@@ -89,7 +90,7 @@ export async function writeScripts(
   }
   content.push({
     type: "text",
-    text: `Here is the brief${brief.files.length ? " (the attached files are the partner's own material)" : ""}:\n\n${briefText(brief, partner)}\n\nWrite the three script options.`,
+    text: `Here is the brief${brief.files.length ? " (the attached files are the partner's own material)" : ""}:\n\n${briefText(brief, partner)}\n\nWrite the production script.`,
   });
 
   const client = new Anthropic();
@@ -109,7 +110,7 @@ export async function writeScripts(
     if (response.stop_reason === "max_tokens" || !response.parsed_output) {
       return { error: "The scripts came back incomplete. Please try again." };
     }
-    return { options: response.parsed_output.options.slice(0, 3) };
+    return { options: response.parsed_output.options.slice(0, 1) };
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError) return { error: "The Anthropic API key is missing or wrong." };
     if (e instanceof Anthropic.RateLimitError) return { error: "Too many requests right now. Wait a minute and try again." };
@@ -122,7 +123,7 @@ export async function writeScripts(
 function mockOptions(brief: AdBrief, partner: Partner): ScriptOption[] {
   const name = partner.nameAm || partner.name;
   const contact = brief.contactLine || "";
-  return [1, 2, 3].map((n) => ({
+  return [1].map((n) => ({
     title: `Sample option ${n} (test mode)`,
     style: n === 3 ? "NARRATED" : "DRAMA",
     characters:
@@ -135,14 +136,14 @@ function mockOptions(brief: AdBrief, partner: Partner): ScriptOption[] {
     lines:
       n === 3
         ? [
-            { speaker: "NARRATOR", text: `ውድ አድማጮች፣ ${name} ለእናንተ አዲስ ዜና ይዞ መጥቷል።`, cue: "Music in, warm" },
-            { speaker: "NARRATOR", text: `${brief.message}`, cue: "" },
-            { speaker: "NARRATOR", text: `${name}። ${contact}`, cue: "Music out" },
+            { speaker: "NARRATOR", text: `ውድ አድማጮች፣ ${name} ለእናንተ አዲስ ዜና ይዞ መጥቷል።`, cue: "Music in, warm", sfx: "" },
+            { speaker: "NARRATOR", text: `${brief.message}`, cue: "", sfx: "" },
+            { speaker: "NARRATOR", text: `${name}። ${contact}`, cue: "Music out", sfx: "" },
           ]
         : [
-            { speaker: "ሰላም", text: `ዳዊት፣ ${name}ን ሰምተሃል?`, cue: "Street sounds" },
-            { speaker: "ዳዊት", text: `አዎ! ${brief.message}`, cue: "" },
-            { speaker: "NARRATOR", text: `${name}። ${contact}`, cue: "Music up and out" },
+            { speaker: "ሰላም", text: `ዳዊት፣ ${name}ን ሰምተሃል?`, cue: "", sfx: "busy street, people chatting" },
+            { speaker: "ዳዊት", text: `አዎ! ${brief.message}`, cue: "", sfx: "" },
+            { speaker: "NARRATOR", text: `${name}። ${contact}`, cue: "Music up and out", sfx: "" },
           ],
     music_mood: n === 3 ? "warm" : "upbeat",
     estimated_seconds: 30,

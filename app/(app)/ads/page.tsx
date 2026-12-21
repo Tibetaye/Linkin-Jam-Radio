@@ -11,7 +11,7 @@ export default async function AdsPage() {
   const [briefs, voiceCount, musicCount] = await Promise.all([
     db.adBrief.findMany({
       orderBy: { createdAt: "desc" },
-      include: { partner: true, scripts: { select: { status: true, audio: { select: { id: true } } } } },
+      include: { partner: true, scripts: { orderBy: { createdAt: "desc" }, select: { id: true, status: true, audio: { select: { id: true } } } } },
     }),
     db.voice.count({ where: { active: true } }),
     db.musicTrack.count(),
@@ -22,7 +22,7 @@ export default async function AdsPage() {
       <PageHeader
         title="Ad studio"
         am="የማስታወቂያ ስቱዲዮ"
-        action={<Link className="btn" href="/ads/new">+ New ad brief</Link>}
+        action={<Link className="btn" href="/ads/new">Upload partner information</Link>}
       />
       {testMode && (
         <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
@@ -49,11 +49,11 @@ export default async function AdsPage() {
       <section className="card">
         <h2 className="mb-3 font-semibold">Ad briefs</h2>
         {briefs.length === 0 ? (
-          <Empty>No briefs yet. Start with “New ad brief”: tell the studio about the partner’s offer and Claude writes three 1-minute scripts.</Empty>
+          <Empty>No briefs yet. Press “Upload partner information”: Claude reads it and writes a 1-minute production script, then one button produces the audio ad.</Empty>
         ) : (
           <table className="table">
             <thead>
-              <tr><th>Ad</th><th>Partner</th><th>Style</th><th>Scripts</th><th>Progress</th></tr>
+              <tr><th>Ad</th><th>Partner</th><th>Style</th><th>Audio</th><th>Progress</th></tr>
             </thead>
             <tbody>
               {briefs.map((b) => {
@@ -63,15 +63,15 @@ export default async function AdsPage() {
                 const st = approved ? "APPROVED" : changes ? "CHANGES" : sent ? "SENT" : null;
                 return (
                   <tr key={b.id}>
-                    <td><Link className="font-medium hover:underline" href={`/ads/${b.id}`}>{b.title}</Link></td>
+                    <td><Link className="font-medium hover:underline" href={b.scripts[0] ? `/ads/scripts/${b.scripts[0].id}` : `/ads/${b.id}`}>{b.title}</Link></td>
                     <td>{b.partner.name}</td>
                     <td>{STYLE_LABEL[b.style] ?? b.style}</td>
-                    <td>{b.scripts.length}</td>
+                    <td>{b.scripts.some((x) => x.audio) ? "Ready" : "Not produced"}</td>
                     <td>
                       {st ? (
                         <Badge tone={SCRIPT_STATUS[st].tone}>{SCRIPT_STATUS[st].label}</Badge>
                       ) : b.scripts.length ? (
-                        <Badge>Choosing a script</Badge>
+                        <Badge>Script written</Badge>
                       ) : (
                         <Badge>Needs scripts</Badge>
                       )}

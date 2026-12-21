@@ -139,6 +139,48 @@ For each, give the headline, a 3–4 sentence factual summary with dates, the ou
   return { stories: res.stories.slice(0, 15) };
 }
 
+// ---------- This week's 5 or 6 topics, for any of the three shows ----------
+
+const WeeklyTopic = z.object({
+  title: z.string().describe("Short headline in English"),
+  summary: z.string().describe("Four to six sentences in English: the facts, dates, who is involved, and why it matters now"),
+  sources: z.string().describe("Outlets and links used, separated by ' · '"),
+  region: z.enum(["ETHIOPIA", "AFRICA", "WORLD"]),
+});
+const WeeklySet = z.object({ topics: z.array(WeeklyTopic) });
+export type WeeklyPick = z.infer<typeof WeeklyTopic>;
+
+const WEEKLY_SEARCH: Record<ShowCode, string> = {
+  SAT: "Search mainstream and other credible news sources (for example BBC and BBC Amharic, CNN, Al Jazeera, Reuters, AP, VOA Amharic, DW Amharic, Fana, ENA, EBC, Addis Standard, The Reporter, Africanews) for the hottest stories of the past 7 days that need public attention. Pick 6: 2 Ethiopian, 1 or 2 African (outside Ethiopia), 2 or 3 international. Prefer stories with real consequences for ordinary people; skip rumours and single-source claims; confirm each with at least one reputable outlet.",
+  TUE: "Search for this week's most talked-about entertainment and culture stories: Ethiopian music, film, artists, fashion, festivals and traditions, plus big African and international entertainment news. Pick 6: about 3 Ethiopian, 1 African, 2 international.",
+  THU: "Find 6 interesting general-knowledge subjects for this week: tie some to recent discoveries or news in science, health, technology, history or geography (search for them), and some to dates around this week. Mix Ethiopian and international subjects.",
+};
+
+export async function findWeeklyTopics(show: ShowCode, airDate: string): Promise<{ topics: WeeklyPick[] } | Fail> {
+  if (mock()) {
+    return {
+      topics: mockStories().slice(0, 6).map((st, i) => ({
+        title: `Sample ${show === "SAT" ? "news" : show === "TUE" ? "culture" : "knowledge"} topic ${i + 1} (test mode)`,
+        summary: st.summary,
+        sources: st.source,
+        region: st.region,
+      })),
+    };
+  }
+  const notes = await research(
+    `The team is preparing the ${SHOWS[show].name} show airing ${describeDate(airDate)}.
+Show: ${SHOW_BRIEF[show]}
+${WEEKLY_SEARCH[show]}
+For each topic give a headline, a factual summary with dates, why it matters to listeners in Hawassa and Shashemene, and the outlets with links.`,
+    null,
+    14,
+  );
+  if (typeof notes !== "string") return notes;
+  const res = await structure(WeeklySet, `Turn these research notes into the list of 5 or 6 topics, in the order they should air (most important first). Keep only facts in the notes and keep links exactly.\n\n${notes}`, "low");
+  if ("error" in res) return res;
+  return { topics: res.topics.slice(0, 6) };
+}
+
 // ---------- Topic ideas (Tuesday and Thursday, or Saturday without news search) ----------
 
 const Idea = z.object({
@@ -186,18 +228,28 @@ export async function writeSegment(input: {
   brief: string | null;
   sourceNote: string | null;
   otherTitles: string[];
+  total?: number;
 }): Promise<WrittenSegment | Fail> {
+  const total = input.total ?? 4;
+  const minutes = total >= 6 ? "6 to 7 minutes when read aloud (about 650 to 800 Amharic words)" : total === 5 ? "7 to 8 minutes when read aloud (about 800 to 950 Amharic words)" : "8 to 9 minutes when read aloud (about 900 to 1,100 Amharic words)";
+  const style =
+    input.show === "SAT"
+      ? "Structure: what happened (the facts, attributed to their sources), the background, analysis of causes and what may happen next, and an interpretation of what it means for ordinary Ethiopians and listeners in the south. Present different views fairly."
+      : input.show === "TUE"
+        ? "Structure: a lively hook, the story, the people behind it, its cultural meaning for Ethiopians, and a light closing thought."
+        : "Structure: a surprising question as the hook, clear explanation in simple steps, two or three memorable facts, and what listeners can take away or share.";
   if (mock()) return mockSegment(input.title, input.position);
   return structure(
     Segment,
-    `Write segment ${input.position} of 4 for the ${SHOWS[input.show].name} show (${SHOWS[input.show].nameAm}) airing ${describeDate(input.airDate)}.
+    `Write segment ${input.position} of ${total} for the ${SHOWS[input.show].name} show (${SHOWS[input.show].nameAm}) airing ${describeDate(input.airDate)}.
 Show: ${SHOW_BRIEF[input.show]}
 Topic: ${input.title}
 ${input.brief ? `What to cover: ${input.brief}` : ""}
 ${input.sourceNote ? `Source material: ${input.sourceNote}` : ""}
 Other segments in this episode (don't repeat them): ${input.otherTitles.join("; ") || "none yet"}.
 
-Length: 8 to 9 minutes when read aloud (about 900 to 1,100 Amharic words), so the segment plus its ad break fits the 15-minute block. ${input.position === 1 ? "As the first segment, open with a short welcome to the show." : ""}${input.position === 4 ? "As the last segment, close the show warmly after it, before the final break." : ""}
+${style}
+Length: ${minutes}, so all ${total} segments and the ad breaks fit the hour. ${input.position === 1 ? "As the first segment, open with a short welcome to the show." : ""}${input.position === total ? "As the last segment, close the show warmly after it." : ""}
 Use only the facts given here and well-established general knowledge. List the key facts you used with their source; mark anything that needs checking with CHECK.`,
     "high",
     20000,

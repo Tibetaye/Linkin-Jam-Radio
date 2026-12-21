@@ -211,6 +211,7 @@ model AdScript {
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
   lineAudio     LineAudio[]
+  clips         SoundClip[]
   audio         AdAudio?
 }
 
@@ -310,4 +311,18 @@ model Topic {
   updatedAt  DateTime @updatedAt
 
   @@unique([episodeId, position])
+}
+
+// Generated sound effects (kind SFX, lineIndex = the line it starts with) and music beds (kind MUSIC, lineIndex -1)
+model SoundClip {
+  id        String   @id @default(cuid())
+  scriptId  String
+  script    AdScript @relation(fields: [scriptId], references: [id], onDelete: Cascade)
+  kind      String
+  lineIndex Int
+  textHash  String
+  mime      String
+  data      Bytes
+
+  @@unique([scriptId, kind, lineIndex])
 }

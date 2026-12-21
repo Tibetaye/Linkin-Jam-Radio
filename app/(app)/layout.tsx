@@ -9,7 +9,7 @@ import { formatGregorian, todayIso } from "@/lib/dates";
 const NAV = [
   { href: "/", label: "Dashboard", am: "ዳሽቦርድ" },
   { href: "/calendar", label: "Ad calendar", am: "የማስታወቂያ ቀን መቁጠሪያ" },
-  { href: "/program", label: "Program studio", am: "የፕሮግራም ስቱዲዮ" },
+  { href: "/program", label: "Weekly programs", am: "የሳምንቱ ፕሮግራሞች" },
   { href: "/ads", label: "Ad studio", am: "የማስታወቂያ ስቱዲዮ" },
   { href: "/partners", label: "Partners", am: "አጋሮች" },
   { href: "/contracts", label: "Contracts", am: "ውሎች" },

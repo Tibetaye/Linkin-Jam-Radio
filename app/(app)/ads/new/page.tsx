@@ -1,78 +1,66 @@
 import { db } from "@/lib/db";
 import { PageHeader } from "@/components/ui";
+import { SubmitButton } from "@/components/ads/SubmitButton";
+import { aiConfigured } from "@/lib/ai/scriptWriter";
 import { createBrief } from "../actions";
 import { Notice } from "../status";
 
 export const dynamic = "force-dynamic";
+// Saving the upload also writes the script with Claude, which can take a minute or two.
+export const maxDuration = 300;
 
 export default async function NewBriefPage({ searchParams }: { searchParams: Promise<{ partner?: string; err?: string }> }) {
   const { partner, err } = await searchParams;
   const partners = await db.partner.findMany({ orderBy: { name: "asc" } });
   return (
     <div className="max-w-3xl space-y-4">
-      <PageHeader title="New ad brief" am="አዲስ የማስታወቂያ መግለጫ" />
+      <PageHeader title="Upload partner information" am="የአጋር መረጃ ይጫኑ" />
       <Notice err={err} />
-      {partners.length === 0 ? (
-        <p className="card text-sm">Add a partner first, then come back to write their ad.</p>
-      ) : (
-        <form action={createBrief} className="card space-y-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block">
-              <span className="label">Partner</span>
-              <select name="partnerId" className="input" defaultValue={partner} required>
-                {partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-              </select>
-            </label>
-            <label className="block">
-              <span className="label">Campaign name</span>
-              <input name="title" className="input" placeholder="e.g. Holiday offer" required />
-            </label>
-          </div>
+      {!aiConfigured() && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Writing the script needs ANTHROPIC_API_KEY in the hosting settings.</p>}
+      <form action={createBrief} className="card space-y-4">
+        <label className="block">
+          <span className="label">Partner&apos;s documents: brochure, price list, flyer, photos (PDF or images, 4 MB in total)</span>
+          <input name="files" type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp,image/gif" className="input" />
+        </label>
+        <div className="grid gap-4 sm:grid-cols-2">
           <label className="block">
-            <span className="label">Main message: the one thing listeners should remember</span>
-            <textarea name="message" className="input" rows={3} required />
-          </label>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <label className="block">
-              <span className="label">Offer (only what the partner confirmed)</span>
-              <input name="offer" className="input" placeholder="e.g. 10% off school uniforms until Tir 30" />
-            </label>
-            <label className="block">
-              <span className="label">Contact to say on air</span>
-              <input name="contactLine" className="input" placeholder="Phone, address or landmark" />
-            </label>
-            <label className="block">
-              <span className="label">Listeners to reach</span>
-              <input name="audience" className="input" placeholder="e.g. young families in Shashemene" />
-            </label>
-            <label className="block">
-              <span className="label">Tone</span>
-              <input name="tone" className="input" placeholder="e.g. warm and funny" />
-            </label>
-            <label className="block">
-              <span className="label">Style</span>
-              <select name="style" className="input" defaultValue="DRAMA">
-                <option value="DRAMA">Drama with characters and music</option>
-                <option value="NARRATED">Narrated read over music</option>
-                <option value="EITHER">Either: give me both</option>
-              </select>
-            </label>
-            <label className="block">
-              <span className="label">Words or claims to avoid</span>
-              <input name="avoid" className="input" />
-            </label>
-          </div>
-          <label className="block">
-            <span className="label">Other notes</span>
-            <textarea name="notes" className="input" rows={2} />
+            <span className="label">Partner</span>
+            <select name="partnerId" className="input" defaultValue={partner ?? ""}>
+              <option value="">New partner (type the name →)</option>
+              {partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
           </label>
           <label className="block">
-            <span className="label">Partner’s material: brochure, price list or photos (PDF or images, 4 MB in total)</span>
-            <input name="files" type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp,image/gif" className="input" />
+            <span className="label">New partner name</span>
+            <input name="newPartner" className="input" placeholder="Only if not in the list" />
           </label>
-          <button className="btn">Save brief</button>
-        </form>
-      )}
+        </div>
+        <label className="block">
+          <span className="label">What should the ad say? Offer, products, anything not in the documents</span>
+          <textarea name="message" className="input" rows={4} placeholder="e.g. New branch opening at Piassa, 10% off all week" />
+        </label>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <label className="block">
+            <span className="label">Contact to say on air</span>
+            <input name="contactLine" className="input" placeholder="Phone or address" />
+          </label>
+          <label className="block">
+            <span className="label">Style</span>
+            <select name="style" className="input" defaultValue="DRAMA">
+              <option value="DRAMA">Drama with characters</option>
+              <option value="NARRATED">Narrated read</option>
+              <option value="EITHER">Let Claude choose</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className="label">Ad name</span>
+            <input name="title" className="input" placeholder="e.g. Holiday offer" />
+          </label>
+        </div>
+        <SubmitButton pending="Reading the material and writing the script… (1–2 minutes)" disabled={!aiConfigured()}>
+          Upload and write the 1-minute script
+        </SubmitButton>
+      </form>
     </div>
   );
 }

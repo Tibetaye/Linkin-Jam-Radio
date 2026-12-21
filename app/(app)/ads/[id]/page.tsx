@@ -70,7 +70,7 @@ export default async function BriefPage({
           <form action={generateScripts}>
             <input type="hidden" name="id" value={brief.id} />
             <SubmitButton pending="Claude is writing… (up to 2 minutes)" disabled={!aiConfigured()}>
-              {brief.scripts.length ? "Write 3 more options" : "Write 3 script options"}
+              {brief.scripts.length ? "Write another version" : "Write the script"}
             </SubmitButton>
           </form>
           {!aiConfigured() && <span className="text-sm text-amber-800">Needs ANTHROPIC_API_KEY in the hosting settings.</span>}
@@ -84,7 +84,7 @@ export default async function BriefPage({
       <section className="space-y-4">
         <h2 className="font-semibold">Script options</h2>
         {brief.scripts.length === 0 ? (
-          <Empty>No scripts yet. Press “Write 3 script options”.</Empty>
+          <Empty>No script yet. Press “Write the script”.</Empty>
         ) : (
           <div className="grid gap-4 lg:grid-cols-3">
             {brief.scripts.map((s) => {

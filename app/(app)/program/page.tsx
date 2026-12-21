@@ -1,63 +1,77 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
-import { addDays, todayIso, weekday } from "@/lib/dates";
-import { SHOWS, showForWeekday } from "@/lib/shows";
+import { SHOWS, type ShowCode } from "@/lib/shows";
 import { Badge, DualDate, PageHeader } from "@/components/ui";
 import { programAiConfigured } from "@/lib/ai/programWriter";
+import { PrepareButton } from "@/components/program/PrepareButton";
+import { nextAirDate } from "./actions";
 
 export const dynamic = "force-dynamic";
+// Each step (search, then one analysis at a time) runs as its own request of up to 5 minutes.
+export const maxDuration = 300;
+
+const ORDER: ShowCode[] = ["SAT", "TUE", "THU"];
+const BLURB: Record<ShowCode, string> = {
+  SAT: "Finds the 5 or 6 hottest local, regional and international news stories of the week and writes the analysis and interpretation of each in Amharic.",
+  TUE: "Finds the week's 5 or 6 most talked-about entertainment and culture stories and writes each one up in Amharic.",
+  THU: "Picks 5 or 6 interesting general-knowledge subjects for the week and explains each in Amharic.",
+};
 
 export default async function ProgramPage() {
-  const today = todayIso();
-  const dates: string[] = [];
-  for (let i = -7; i < 28; i++) {
-    const d = addDays(today, i);
-    if (showForWeekday(weekday(d))) dates.push(d);
-  }
-  const episodes = await db.episode.findMany({
-    where: { airDate: { in: dates } },
-    include: { topics: { select: { status: true, script: true } } },
-  });
-  const bookings = await db.booking.groupBy({ by: ["airDate"], where: { airDate: { in: dates } }, _count: true });
+  const ai = programAiConfigured();
+  const cards = await Promise.all(
+    ORDER.map(async (show) => {
+      const date = await nextAirDate(show);
+      const ep = await db.episode.findUnique({ where: { airDate: date }, include: { topics: { select: { script: true } } } });
+      return { show, date, topics: ep?.topics.length ?? 0, written: ep?.topics.filter((t) => t.script).length ?? 0 };
+    }),
+  );
+  const past = await db.episode.findMany({ orderBy: { airDate: "desc" }, take: 12, include: { _count: { select: { topics: true } } } });
+
   return (
     <div className="max-w-5xl space-y-6">
-      <PageHeader title="Program studio" am="የፕሮግራም ስቱዲዮ" />
-      {!programAiConfigured() && (
+      <PageHeader title="This week's programs" am="የሳምንቱ ፕሮግራሞች" />
+      {!ai && (
         <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
-          News search and script writing need ANTHROPIC_API_KEY in your hosting settings (Vercel → Settings → Environment Variables). You can still plan segments and write scripts by hand.
+          The buttons need ANTHROPIC_API_KEY in your hosting settings (Vercel → Settings → Environment Variables), then a redeploy.
         </p>
       )}
-      {process.env.AI_MOCK === "1" && (
-        <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Test mode is on: news, ideas and scripts are samples.</p>
+      {process.env.AI_MOCK === "1" && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Test mode is on: topics and scripts are samples.</p>}
+      <div className="grid gap-4 lg:grid-cols-3">
+        {cards.map((c) => (
+          <section key={c.show} className="card flex flex-col gap-3">
+            <div>
+              <h2 className="font-semibold">{SHOWS[c.show].name}</h2>
+              <p className="text-sm text-brand-dark">{SHOWS[c.show].nameAm}</p>
+            </div>
+            <p className="text-sm"><DualDate iso={c.date} /></p>
+            <p className="text-sm text-slate-600">{BLURB[c.show]}</p>
+            <div className="mt-auto space-y-2">
+              {c.topics > 0 && (
+                <Link href={`/program/${c.date}`} className="flex items-center justify-between rounded-lg bg-brand-soft/60 p-2 text-sm hover:underline">
+                  <span>Open this week’s program</span>
+                  <Badge tone={c.written === c.topics ? "green" : "amber"}>{c.written}/{c.topics} written</Badge>
+                </Link>
+              )}
+              <PrepareButton show={c.show} label={c.topics ? "Prepare again" : "Prepare this week's program"} disabled={!ai} />
+            </div>
+          </section>
+        ))}
+      </div>
+      {past.length > 0 && (
+        <section className="card">
+          <h2 className="mb-2 font-semibold">Earlier programs</h2>
+          <ul className="space-y-1 text-sm">
+            {past.map((e) => (
+              <li key={e.id}>
+                <Link className="hover:underline" href={`/program/${e.airDate}`}>
+                  {e.airDate} · {SHOWS[e.show as ShowCode]?.name} · {e._count.topics} topics
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
-      <section className="card">
-        <table className="table">
-          <thead><tr><th>Date</th><th>Show</th><th>Segments</th><th>Ads booked</th><th></th></tr></thead>
-          <tbody>
-            {dates.map((d) => {
-              const show = showForWeekday(weekday(d))!;
-              const ep = episodes.find((e) => e.airDate === d);
-              const ready = ep?.topics.filter((t) => t.status === "READY").length ?? 0;
-              const written = ep?.topics.filter((t) => t.script).length ?? 0;
-              const planned = ep?.topics.length ?? 0;
-              const ads = bookings.find((b) => b.airDate === d)?._count ?? 0;
-              return (
-                <tr key={d} className={d < today ? "opacity-60" : ""}>
-                  <td><DualDate iso={d} /></td>
-                  <td>{SHOWS[show].name}<span className="block text-xs text-brand-dark">{SHOWS[show].nameAm}</span></td>
-                  <td>
-                    {ready === 4 ? <Badge tone="green">All 4 ready</Badge>
-                      : planned ? <Badge tone="amber">{planned} planned · {written} written · {ready} ready</Badge>
-                      : <Badge>Not started</Badge>}
-                  </td>
-                  <td>{ads} / 12</td>
-                  <td><Link className="text-brand-dark hover:underline" href={`/program/${d}`}>{d === today ? "Today →" : "Open →"}</Link></td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </section>
     </div>
   );
 }

@@ -6,7 +6,7 @@ import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { requireStaff } from "@/lib/auth";
 import { writeScripts } from "@/lib/ai/scriptWriter";
-import { lineHash, speak } from "@/lib/ai/voices";
+import { FALLBACK_VOICES, lineHash, musicBed, soundEffect, speak } from "@/lib/ai/voices";
 import { queuePartnerMessage } from "@/lib/messages";
 import { appUrl } from "@/lib/appUrl";
 import { COMPANY } from "@/lib/company";
@@ -19,33 +19,51 @@ function str(fd: FormData, key: string) {
   return v === "" ? null : v;
 }
 
+// "Upload partner information": saves the material and writes the production script straight away.
 export async function createBrief(fd: FormData) {
   await requireStaff();
   const files = fd.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
-  const total = files.reduce((s, f) => s + f.size, 0);
-  const partnerId = String(fd.get("partnerId"));
-  if (total > MAX_UPLOAD) redirect(`/ads/new?partner=${partnerId}&err=Files+must+be+4+MB+or+less+in+total`);
-  if (files.some((f) => !OK_TYPES.includes(f.type))) redirect(`/ads/new?partner=${partnerId}&err=Upload+PDFs+or+photos+only`);
+  const total = files.reduce((sum, f) => sum + f.size, 0);
+  if (total > MAX_UPLOAD) redirect(`/ads/new?err=Files+must+be+4+MB+or+less+in+total`);
+  if (files.some((f) => !OK_TYPES.includes(f.type))) redirect(`/ads/new?err=Upload+PDFs+or+photos+only`);
+  let partnerId = String(fd.get("partnerId") ?? "");
+  const newName = str(fd, "newPartner");
+  if (newName) partnerId = (await db.partner.create({ data: { name: newName } })).id;
+  if (!partnerId) redirect(`/ads/new?err=Choose+a+partner+or+type+a+new+partner+name`);
+  const info = str(fd, "message");
+  if (!info && files.length === 0) redirect(`/ads/new?partner=${partnerId}&err=Upload+the+partner%27s+information+or+describe+the+offer`);
   const brief = await db.adBrief.create({
     data: {
       partnerId,
-      title: str(fd, "title") ?? "New ad",
-      message: str(fd, "message") ?? "",
-      offer: str(fd, "offer"),
+      title: str(fd, "title") ?? "Radio ad",
+      message: info ?? "See the attached material.",
       contactLine: str(fd, "contactLine"),
-      audience: str(fd, "audience"),
-      tone: str(fd, "tone"),
       style: str(fd, "style") ?? "DRAMA",
-      avoid: str(fd, "avoid"),
-      notes: str(fd, "notes"),
       files: {
         create: await Promise.all(
-          files.map(async (f) => ({ name: f.name, mime: f.type, data: Buffer.from(await f.arrayBuffer()) })),
+          files.map(async (f) => ({ name: f.name, mime: f.type, data: new Uint8Array(await f.arrayBuffer()) })),
         ),
       },
     },
+    include: { files: true, partner: true },
   });
-  redirect(`/ads/${brief.id}`);
+  const res = await writeScripts(brief, brief.partner);
+  if ("error" in res) redirect(`/ads/${brief.id}?err=${encodeURIComponent(res.error)}`);
+  const o = res.options[0];
+  const script = await db.adScript.create({
+    data: {
+      briefId: brief.id,
+      option: 1,
+      title: o.title,
+      style: o.style,
+      characters: o.characters as Prisma.InputJsonValue,
+      lines: o.lines as Prisma.InputJsonValue,
+      musicMood: o.music_mood,
+      summaryEn: o.english_summary,
+      estSeconds: Math.round(o.estimated_seconds),
+    },
+  });
+  redirect(`/ads/scripts/${script.id}`);
 }
 
 export async function deleteBrief(fd: FormData) {
@@ -78,7 +96,7 @@ export async function generateScripts(fd: FormData) {
   redirect(`/ads/${id}`);
 }
 
-type Line = { speaker: string; text: string; cue: string };
+type Line = { speaker: string; text: string; cue: string; sfx?: string };
 
 export async function saveScript(fd: FormData) {
   await requireStaff();
@@ -89,10 +107,15 @@ export async function saveScript(fd: FormData) {
     if (fd.get(`del_${i}`) === "on") continue;
     const text = String(fd.get(`text_${i}`) ?? "").trim();
     if (!text) continue;
-    lines.push({ speaker: String(fd.get(`speaker_${i}`) ?? "NARRATOR"), text, cue: String(fd.get(`cue_${i}`) ?? "").trim() });
+    lines.push({
+      speaker: String(fd.get(`speaker_${i}`) ?? "NARRATOR"),
+      text,
+      cue: String(fd.get(`cue_${i}`) ?? "").trim(),
+      sfx: String(fd.get(`sfx_${i}`) ?? "").trim(),
+    });
   }
   const newText = String(fd.get("text_new") ?? "").trim();
-  if (newText) lines.push({ speaker: String(fd.get("speaker_new") ?? "NARRATOR"), text: newText, cue: String(fd.get("cue_new") ?? "").trim() });
+  if (newText) lines.push({ speaker: String(fd.get("speaker_new") ?? "NARRATOR"), text: newText, cue: String(fd.get("cue_new") ?? "").trim(), sfx: "" });
 
   const speakers = [...new Set(lines.map((l) => l.speaker))];
   const voiceMap: Record<string, string> = {};
@@ -230,4 +253,123 @@ export async function deleteMusic(fd: FormData) {
   await requireStaff();
   await db.musicTrack.delete({ where: { id: String(fd.get("id")) } });
   redirect("/ads/music");
+}
+
+// ----- One-button production: voices, sound effects, music (called step by step from the page) -----
+
+type Step = { ok: true } | { ok: false; error: string };
+type Character = { name: string; gender: string };
+
+async function voiceLibrary() {
+  let voices = await db.voice.findMany({ where: { active: true }, orderBy: [{ kind: "asc" }, { createdAt: "asc" }] });
+  for (const g of ["female", "male"] as const) {
+    if (!voices.some((v) => v.gender === g)) {
+      const fb = FALLBACK_VOICES[g];
+      const existing = await db.voice.findFirst({ where: { elevenVoiceId: fb.elevenVoiceId } });
+      if (!existing) await db.voice.create({ data: { ...fb, gender: g, kind: "STOCK" } });
+      else if (!existing.active) await db.voice.update({ where: { id: existing.id }, data: { active: true } });
+    }
+  }
+  voices = await db.voice.findMany({ where: { active: true }, orderBy: [{ kind: "asc" }, { createdAt: "asc" }] });
+  return voices;
+}
+
+// Give every speaker a voice: by gender, a different voice per character where possible.
+async function ensureVoiceMap(scriptId: string) {
+  const s = await db.adScript.findUniqueOrThrow({ where: { id: scriptId } });
+  const lines = s.lines as Line[];
+  const chars = s.characters as Character[];
+  const map = { ...((s.voiceMap ?? {}) as Record<string, string>) };
+  const voices = await voiceLibrary();
+  const used = new Set(Object.values(map));
+  for (const sp of [...new Set(lines.map((l) => l.speaker))]) {
+    if (map[sp] && voices.some((v) => v.id === map[sp])) continue;
+    const gender = chars.find((c) => c.name === sp)?.gender ?? (sp === "NARRATOR" ? "male" : "female");
+    const pool = voices.filter((v) => v.gender === gender);
+    const pick = pool.find((v) => !used.has(v.id)) ?? pool[0] ?? voices[0];
+    map[sp] = pick.id;
+    used.add(pick.id);
+  }
+  await db.adScript.update({ where: { id: scriptId }, data: { voiceMap: map } });
+  return { lines, map, voices };
+}
+
+export async function produceVoices(scriptId: string): Promise<Step> {
+  await requireStaff();
+  const { lines, map, voices } = await ensureVoiceMap(scriptId);
+  const have = await db.lineAudio.findMany({ where: { scriptId }, select: { lineIndex: true, textHash: true } });
+  for (let i = 0; i < lines.length; i++) {
+    const voice = voices.find((v) => v.id === map[lines[i].speaker])!;
+    const hash = lineHash(lines[i].text, voice.elevenVoiceId);
+    if (have.find((a) => a.lineIndex === i)?.textHash === hash) continue;
+    const res = await speak(lines[i].text, voice.elevenVoiceId);
+    if ("error" in res) return { ok: false, error: res.error };
+    await db.lineAudio.upsert({
+      where: { scriptId_lineIndex: { scriptId, lineIndex: i } },
+      create: { scriptId, lineIndex: i, textHash: hash, mime: res.mime, data: new Uint8Array(res.data) },
+      update: { textHash: hash, mime: res.mime, data: new Uint8Array(res.data) },
+    });
+  }
+  await db.lineAudio.deleteMany({ where: { scriptId, lineIndex: { gte: lines.length } } });
+  return { ok: true };
+}
+
+export async function produceEffectsAndMusic(scriptId: string): Promise<Step> {
+  await requireStaff();
+  const s = await db.adScript.findUniqueOrThrow({ where: { id: scriptId }, include: { clips: { select: { kind: true, lineIndex: true, textHash: true } } } });
+  const lines = s.lines as Line[];
+  const has = (kind: string, i: number, hash: string) => s.clips.some((c) => c.kind === kind && c.lineIndex === i && c.textHash === hash);
+  const save = async (kind: string, i: number, hash: string, res: { mime: string; data: Buffer }) => {
+    await db.soundClip.upsert({
+      where: { scriptId_kind_lineIndex: { scriptId, kind, lineIndex: i } },
+      create: { scriptId, kind, lineIndex: i, textHash: hash, mime: res.mime, data: new Uint8Array(res.data) },
+      update: { textHash: hash, mime: res.mime, data: new Uint8Array(res.data) },
+    });
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const fx = (lines[i].sfx ?? "").trim();
+    if (!fx) continue;
+    const hash = lineHash(fx, "sfx");
+    if (has("SFX", i, hash)) continue;
+    const res = await soundEffect(fx, 3);
+    if ("error" in res) return { ok: false, error: res.error };
+    await save("SFX", i, hash, res);
+  }
+  await db.soundClip.deleteMany({
+    where: { scriptId, kind: "SFX", lineIndex: { notIn: lines.map((l, i) => ((l.sfx ?? "").trim() ? i : -2)) } },
+  });
+  if (!s.musicId) {
+    const mood = s.musicMood ?? "warm";
+    const hash = lineHash(mood, "music");
+    if (!has("MUSIC", -1, hash)) {
+      const res = await musicBed(mood, 62);
+      if ("error" in res) return { ok: false, error: res.error };
+      await save("MUSIC", -1, hash, res);
+    }
+  }
+  return { ok: true };
+}
+
+export async function productionManifest(scriptId: string) {
+  await requireStaff();
+  const s = await db.adScript.findUniqueOrThrow({
+    where: { id: scriptId },
+    include: { lineAudio: { select: { lineIndex: true, textHash: true } }, clips: { select: { id: true, kind: true, lineIndex: true } } },
+  });
+  const lines = s.lines as Line[];
+  const v = Date.now();
+  const music = s.musicId
+    ? `/api/ads/music/${s.musicId}`
+    : (() => {
+        const c = s.clips.find((x) => x.kind === "MUSIC");
+        return c ? `/api/ads/clip/${c.id}?v=${v}` : null;
+      })();
+  return {
+    lines: lines.map((_, i) => `/api/ads/line/${scriptId}/${i}?v=${v}`),
+    sfx: lines.map((_, i) => {
+      const c = s.clips.find((x) => x.kind === "SFX" && x.lineIndex === i);
+      return c ? `/api/ads/clip/${c.id}?v=${v}` : null;
+    }),
+    music,
+  };
 }

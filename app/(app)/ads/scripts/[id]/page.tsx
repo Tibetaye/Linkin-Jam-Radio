@@ -2,18 +2,18 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { Badge, PageHeader } from "@/components/ui";
-import { lineHash, ttsConfigured } from "@/lib/ai/voices";
+import { ttsConfigured } from "@/lib/ai/voices";
 import { appUrl } from "@/lib/appUrl";
-import { Mixer } from "@/components/ads/Mixer";
-import { SubmitButton } from "@/components/ads/SubmitButton";
-import { generateVoices, markApproved, saveScript, sendForApproval } from "../../actions";
+import { Producer } from "@/components/ads/Producer";
+import { PrintButton } from "../../../invoices/[id]/PrintButton";
+import { markApproved, saveScript, sendForApproval } from "../../actions";
 import { Notice, SCRIPT_STATUS, STYLE_LABEL } from "../../status";
 
 export const dynamic = "force-dynamic";
 // Making the voice lines calls ElevenLabs once per line.
 export const maxDuration = 300;
 
-type Line = { speaker: string; text: string; cue: string };
+type Line = { speaker: string; text: string; cue: string; sfx?: string };
 type Character = { name: string; description: string; gender: string };
 
 export default async function ScriptPage({
@@ -45,23 +45,16 @@ export default async function ScriptPage({
   const usedSpeakers = [...new Set(lines.map((l) => l.speaker))];
   const st = SCRIPT_STATUS[s.status] ?? SCRIPT_STATUS.DRAFT;
 
-  const lineReady = lines.map((l, i) => {
-    const v = voices.find((x) => x.id === voiceMap[l.speaker]);
-    const a = s.lineAudio.find((x) => x.lineIndex === i);
-    return Boolean(v && a && a.textHash === lineHash(l.text, v.elevenVoiceId));
-  });
-  const allVoiced = lines.length > 0 && lineReady.every(Boolean);
   const musicChoice = s.musicId ?? "";
   const sortedMusic = [...music].sort((a, b) => Number(b.mood === s.musicMood) - Number(a.mood === s.musicMood));
   const approvalLink = `${await appUrl()}/approve/${s.approvalToken}`;
-  const v = Date.now(); // cache-buster so a remade line plays its new audio
 
   return (
     <div className="max-w-5xl space-y-6">
       <PageHeader
         title={s.title}
         am={`${s.brief.partner.name} · ${s.brief.title} · option ${s.option}`}
-        action={<Link className="btn-ghost" href={`/ads/${s.briefId}`}>← All options</Link>}
+        action={<div className="no-print flex gap-2"><Link className="btn-ghost" href="/ads">← Ad studio</Link><PrintButton /></div>}
       />
       <div className="flex flex-wrap gap-2">
         <Badge tone="brand">{STYLE_LABEL[s.style] ?? s.style}</Badge>
@@ -74,11 +67,53 @@ export default async function ScriptPage({
       )}
       {s.summaryEn && <p className="text-sm text-slate-600">{s.summaryEn}</p>}
 
+      <section className="card space-y-4">
+        <h2 className="font-semibold">Production script · 1 minute</h2>
+        {characters.length > 0 && (
+          <ul className="text-sm text-slate-600">
+            {characters.map((c) => <li key={c.name}><b className="text-ink">{c.name}</b> ({c.gender}): {c.description}</li>)}
+            <li><b className="text-ink">NARRATOR</b>: announcer for the closing tag</li>
+          </ul>
+        )}
+        <p className="text-sm"><b>Music:</b> {s.musicMood ?? "warm"} instrumental bed, full for 1.5 s, under the voices, up again at the end.</p>
+        <table className="table">
+          <thead><tr><th>#</th><th>Voice</th><th>Line (Amharic)</th><th>Sound and notes</th></tr></thead>
+          <tbody>
+            {lines.map((l, i) => (
+              <tr key={i}>
+                <td className="text-slate-400">{i + 1}</td>
+                <td className="whitespace-nowrap font-medium text-brand-dark">{l.speaker}</td>
+                <td lang="am">{l.text}</td>
+                <td className="text-xs text-slate-600">{[l.sfx ? `SFX: ${l.sfx}` : "", l.cue].filter(Boolean).join(" · ")}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p className="text-xs text-slate-500">About {s.estSeconds} seconds of speech.</p>
+      </section>
+
+      <section className="no-print card space-y-4">
+        <h2 className="font-semibold">The audio ad</h2>
+        {s.audio ? (
+          <div className="space-y-1">
+            <p className="text-sm">Ready for air: <b>{(s.audio.durationMs / 1000).toFixed(1)} seconds</b></p>
+            <audio controls src={`/api/ads/audio/${s.id}?v=${s.audio.createdAt.getTime()}`} className="w-full" data-testid="saved-mix" />
+            <a className="text-sm text-brand-dark underline" href={`/api/ads/audio/${s.id}`} download={`${s.brief.partner.name} - ${s.title}.mp3`}>Download MP3</a>
+          </div>
+        ) : (
+          <p className="text-sm text-slate-600">One button records the voices, makes the sound effects and music, mixes everything to 60 seconds or less, and saves an MP3 ready for air.</p>
+        )}
+        {ttsConfigured() ? <Producer scriptId={s.id} hasMix={Boolean(s.audio)} /> : <p className="text-sm text-amber-800">Needs ELEVENLABS_API_KEY in the hosting settings (Vercel → Settings → Environment Variables), then a redeploy.</p>}
+        <p className="text-xs text-slate-500">Voices come from your <Link className="underline" href="/ads/voices">voice library</Link> (your actors first). If it is empty, ElevenLabs stock voices are used. Music is made to fit, unless you pick an uploaded track under “Edit”.</p>
+      </section>
+
+      <details className="no-print card">
+        <summary className="cursor-pointer font-semibold">Edit the script, voices or music</summary>
       <form action={saveScript} className="card space-y-4">
         <input type="hidden" name="id" value={s.id} />
         <input type="hidden" name="count" value={lines.length} />
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-semibold">1. Script</h2>
+          <h2 className="font-semibold">Script</h2>
           <label className="flex items-center gap-2 text-sm">
             <span className="text-slate-500">Title</span>
             <input name="title" defaultValue={s.title} className="input w-64" />
@@ -102,7 +137,10 @@ export default async function ScriptPage({
               </div>
               <div className="space-y-2">
                 <textarea name={`text_${i}`} defaultValue={l.text} rows={2} className="input" lang="am" />
-                <input name={`cue_${i}`} defaultValue={l.cue} placeholder="Producer cue (not spoken)" className="input text-xs" />
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <input name={`sfx_${i}`} defaultValue={l.sfx ?? ""} placeholder="Sound effect as the line starts (optional)" className="input text-xs" />
+                  <input name={`cue_${i}`} defaultValue={l.cue} placeholder="Producer note (not spoken)" className="input text-xs" />
+                </div>
               </div>
             </div>
           ))}
@@ -117,7 +155,7 @@ export default async function ScriptPage({
           </div>
         </div>
 
-        <h2 className="pt-2 font-semibold">2. Voices and music</h2>
+        <h2 className="pt-2 font-semibold">Voices and music</h2>
         {voices.length === 0 ? (
           <p className="text-sm text-amber-800">No voices yet. <Link className="underline" href="/ads/voices">Add voices</Link> first.</p>
         ) : (
@@ -143,61 +181,17 @@ export default async function ScriptPage({
         <label className="block max-w-md">
           <span className="label">Background music</span>
           <select name="musicId" defaultValue={musicChoice} className="input">
-            <option value="">No music</option>
+            <option value="">Made to fit by ElevenLabs</option>
             {sortedMusic.map((m) => <option key={m.id} value={m.id}>{m.name} ({m.mood})</option>)}
           </select>
           {music.length === 0 && <span className="text-xs text-slate-500"><Link className="underline" href="/ads/music">Upload music</Link> to use it here.</span>}
         </label>
         <button className="btn">Save script, voices and music</button>
       </form>
+      </details>
 
-      <section className="card space-y-4">
-        <h2 className="font-semibold">3. Record the voices</h2>
-        <ol className="space-y-2">
-          {lines.map((l, i) => (
-            <li key={i} className="flex flex-wrap items-center gap-3 text-sm">
-              <span className="w-6 text-slate-400">{i + 1}</span>
-              <span className="min-w-0 flex-1"><b className="text-brand-dark">{l.speaker}:</b> {l.text}</span>
-              {lineReady[i] ? (
-                <audio controls preload="none" src={`/api/ads/line/${s.id}/${i}?v=${v}`} className="h-8 w-56" />
-              ) : (
-                <Badge tone="amber">No voice yet</Badge>
-              )}
-            </li>
-          ))}
-        </ol>
-        <form action={generateVoices}>
-          <input type="hidden" name="id" value={s.id} />
-          <SubmitButton pending="Making voices…" disabled={!ttsConfigured() || allVoiced}>
-            {allVoiced ? "All lines have voices" : "Make the voice lines"}
-          </SubmitButton>
-          {!ttsConfigured() && <span className="ml-3 text-sm text-amber-800">Needs ELEVENLABS_API_KEY in the hosting settings.</span>}
-        </form>
-        <p className="text-xs text-slate-500">Only new or changed lines are remade, so edits don’t cost the whole script again. Save the script first if you changed it.</p>
-      </section>
-
-      <section className="card space-y-4">
-        <h2 className="font-semibold">4. Mix the spot (60 seconds or less)</h2>
-        {s.audio && (
-          <div className="space-y-1">
-            <p className="text-sm">Saved mix: <b>{(s.audio.durationMs / 1000).toFixed(1)} s</b></p>
-            <audio controls src={`/api/ads/audio/${s.id}?v=${s.audio.createdAt.getTime()}`} className="w-full" data-testid="saved-mix" />
-            <a className="text-sm text-brand-dark underline" href={`/api/ads/audio/${s.id}`} download={`${s.brief.partner.name} - ${s.title}.mp3`}>Download MP3</a>
-          </div>
-        )}
-        {allVoiced ? (
-          <Mixer
-            lineUrls={lines.map((_, i) => `/api/ads/line/${s.id}/${i}?v=${v}`)}
-            musicUrl={s.musicId ? `/api/ads/music/${s.musicId}` : null}
-            saveUrl={`/api/ads/audio/${s.id}`}
-          />
-        ) : (
-          <p className="text-sm text-slate-500">Make the voice lines first.</p>
-        )}
-      </section>
-
-      <section className="card space-y-3">
-        <h2 className="font-semibold">5. Partner approval</h2>
+      <section className="no-print card space-y-3">
+        <h2 className="font-semibold">Partner approval</h2>
         <p className="text-sm text-slate-600">
           The partner gets a link by their usual channels (WhatsApp, SMS or email) where they can read the script, listen, and approve or ask for changes.
         </p>
