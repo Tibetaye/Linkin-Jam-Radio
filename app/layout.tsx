@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Poppins, Noto_Sans_Ethiopic } from "next/font/google";
 import "./globals.css";
 
@@ -8,8 +8,11 @@ const ethiopic = Noto_Sans_Ethiopic({ subsets: ["ethiopic"], weight: ["400", "60
 export const metadata: Metadata = {
   title: "Linkin’ Jam | Mastawosha Multimedia & Promotion",
   description: "Radio programs, partner ads, contracts and invoices",
-  icons: { icon: "/logo.png" },
+  applicationName: "Linkin’ Jam",
+  appleWebApp: { capable: true, title: "Linkin’ Jam", statusBarStyle: "default" },
 };
+
+export const viewport: Viewport = { themeColor: "#f28c00" };
 
 function missingSettings() {
   const missing: string[] = [];
