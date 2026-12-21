@@ -123,3 +123,12 @@ export async function requirePartnerReady() {
   if (user.mustChangePassword) redirect("/portal/password");
   return user;
 }
+
+// Passwords staff hand out (like "k7mp-3xqa-9tre") are often copied from WhatsApp with a space,
+// a capital letter or a long dash added by the phone. Accept those small changes for the given password only.
+export function partnerPasswordMatches(user: { passwordHash: string; mustChangePassword: boolean }, typed: string): boolean {
+  if (verifyPassword(typed, user.passwordHash)) return true;
+  if (!user.mustChangePassword) return false;
+  const cleaned = typed.trim().toLowerCase().replace(/[\u2010-\u2015\u2212\s]/g, (c) => (/\s/.test(c) ? "" : "-"));
+  return cleaned !== typed && verifyPassword(cleaned, user.passwordHash);
+}

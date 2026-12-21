@@ -1,7 +1,8 @@
 import Image from "next/image";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
-import { createPartnerSession, createSession, currentPartnerUser, currentStaff, verifyPassword } from "@/lib/auth";
+import Link from "next/link";
+import { createPartnerSession, createSession, currentPartnerUser, currentStaff, destroyPartnerSession, destroySession, partnerPasswordMatches, verifyPassword } from "@/lib/auth";
 import { COMPANY } from "@/lib/company";
 
 export const dynamic = "force-dynamic";
@@ -11,15 +12,19 @@ async function login(formData: FormData) {
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const username = email.replace(/\s+/g, "");
   const password = String(formData.get("password") ?? "");
-  // One sign-in page for staff and partner companies.
+  // One sign-in page for staff and partner companies. Signing in as one ends the other session,
+  // so a staff member can test a partner login on the same phone.
   const staff = await db.staff.findUnique({ where: { email } });
   if (staff && verifyPassword(password, staff.passwordHash)) {
+    await destroyPartnerSession();
     await createSession(staff.id);
     redirect("/");
   }
   const partnerUser = await db.partnerUser.findUnique({ where: { username } });
-  if (partnerUser?.active && verifyPassword(password, partnerUser.passwordHash)) {
+  if (partnerUser && !partnerUser.active) redirect("/login?error=off");
+  if (partnerUser && partnerPasswordMatches(partnerUser, password)) {
     await db.partnerUser.update({ where: { id: partnerUser.id }, data: { lastLoginAt: new Date() } });
+    await destroySession();
     await createPartnerSession(partnerUser.id);
     redirect(partnerUser.mustChangePassword ? "/portal/password" : "/portal");
   }
@@ -27,10 +32,11 @@ async function login(formData: FormData) {
 }
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ error?: string }> }) {
-  if (await currentStaff()) redirect("/");
-  if (await currentPartnerUser()) redirect("/portal");
   if ((await db.staff.count()) === 0) redirect("/setup");
   const { error } = await searchParams;
+  // Already signed in: say so and offer to continue, but still allow signing in as someone else.
+  const staffNow = await currentStaff();
+  const partnerNow = staffNow ? null : await currentPartnerUser();
   return (
     <main className="flex min-h-screen items-center justify-center p-6">
       <div className="card w-full max-w-sm">
@@ -42,16 +48,29 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
           <p className="text-xs tracking-widest text-slate-500">{COMPANY.name.toUpperCase()}</p>
           <p className="text-xs text-brand-dark">{COMPANY.nameAm}</p>
         </div>
+        {(staffNow || partnerNow) && (
+          <p className="mb-4 rounded-lg bg-brand-soft p-3 text-sm">
+            You are signed in as <b>{staffNow ? staffNow.name : `${partnerNow!.name} (${partnerNow!.partner.name})`}</b>.{" "}
+            <Link className="font-medium text-brand-dark underline" href={staffNow ? "/" : "/portal"}>Continue</Link>, or sign in
+            below with another account.
+          </p>
+        )}
         <form action={login} className="space-y-4">
           <div>
             <label className="label" htmlFor="email">Email or username / ኢሜይል ወይም የተጠቃሚ ስም</label>
-            <input className="input" id="email" name="email" type="text" required autoComplete="username" autoCapitalize="none" />
+            <input className="input" id="email" name="email" type="text" required autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
           </div>
           <div>
             <label className="label" htmlFor="password">Password / የይለፍ ቃል</label>
-            <input className="input" id="password" name="password" type="password" required autoComplete="current-password" />
+            <input className="input" id="password" name="password" type="password" required autoComplete="current-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
           </div>
-          {error && <p className="text-sm text-red-700">That username or email and password don’t match.</p>}
+          {error === "off" && <p className="text-sm text-red-700">This partner login is turned off. Please contact {COMPANY.name}.</p>}
+          {error === "1" && (
+            <p className="text-sm text-red-700">
+              That username or email and password don’t match. Partners: type the username and password exactly as you received
+              them, for example <span className="font-mono">k7mp-3xqa-9tre</span>.
+            </p>
+          )}
           <button className="btn w-full" type="submit">Sign in / ግባ</button>
         </form>
         <p className="mt-4 text-center text-xs text-slate-500">

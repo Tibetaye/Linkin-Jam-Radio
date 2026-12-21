@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
-import { hashPassword, requirePartner, verifyPassword } from "@/lib/auth";
+import { hashPassword, partnerPasswordMatches, requirePartner } from "@/lib/auth";
 import { PageHeader } from "@/components/ui";
 
 async function changePassword(fd: FormData) {
@@ -9,7 +9,7 @@ async function changePassword(fd: FormData) {
   const current = String(fd.get("current") ?? "");
   const next = String(fd.get("next") ?? "");
   const again = String(fd.get("again") ?? "");
-  if (!verifyPassword(current, user.passwordHash)) redirect("/portal/password?err=current");
+  if (!partnerPasswordMatches(user, current)) redirect("/portal/password?err=current");
   if (next.length < 8) redirect("/portal/password?err=short");
   if (next !== again) redirect("/portal/password?err=match");
   if (next === current) redirect("/portal/password?err=same");
@@ -38,7 +38,7 @@ export default async function PasswordPage({ searchParams }: { searchParams: Pro
       <form action={changePassword} className="card space-y-4">
         <div>
           <label className="label" htmlFor="current">Current password / አሁን ያለው የይለፍ ቃል</label>
-          <input className="input" id="current" name="current" type="password" required autoComplete="current-password" />
+          <input className="input" id="current" name="current" type="password" required autoComplete="current-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
         </div>
         <div>
           <label className="label" htmlFor="next">New password (at least 8 characters) / አዲስ የይለፍ ቃል</label>
