@@ -12,6 +12,7 @@ const NAV = [
   { href: "/program", label: "Weekly programs", am: "የሳምንቱ ፕሮግራሞች" },
   { href: "/ads", label: "Ad studio", am: "የማስታወቂያ ስቱዲዮ" },
   { href: "/partners", label: "Partners", am: "አጋሮች" },
+  { href: "/partner-logins", label: "Partner logins", am: "የአጋሮች መግቢያ" },
   { href: "/contracts", label: "Contracts", am: "ውሎች" },
   { href: "/invoices", label: "Invoices", am: "ደረሰኞች" },
   { href: "/messages", label: "Messages", am: "መልዕክቶች" },

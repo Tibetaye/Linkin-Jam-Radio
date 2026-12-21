@@ -12,7 +12,12 @@ export default async function PartnersPage() {
   });
   return (
     <div>
-      <PageHeader title="Partners" am="አጋሮች" action={<Link className="btn" href="/partners/new">+ New partner</Link>} />
+      <PageHeader title="Partners" am="አጋሮች" action={
+          <div className="flex flex-wrap gap-2">
+            <Link className="btn-ghost" href="/partner-logins">Partner logins (username and password)</Link>
+            <Link className="btn" href="/partners/new">+ New partner</Link>
+          </div>
+        } />
       {partners.length === 0 ? (
         <Empty>No partners yet. Add your first partner to start booking ads.</Empty>
       ) : (

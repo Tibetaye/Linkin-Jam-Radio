@@ -24,6 +24,7 @@ export async function createPartnerLogin(_prev: LoginResult, fd: FormData): Prom
     data: { partnerId, name, username, passwordHash: hashPassword(password), mustChangePassword: true },
   });
   revalidatePath(`/partners/${partnerId}`);
+  revalidatePath("/partner-logins");
   return { ok: true, username, password, name };
 }
 
@@ -35,6 +36,7 @@ export async function resetPartnerPassword(_prev: LoginResult, fd: FormData): Pr
   const password = generatePassword();
   await db.partnerUser.update({ where: { id }, data: { passwordHash: hashPassword(password), mustChangePassword: true, active: true } });
   revalidatePath(`/partners/${user.partnerId}`);
+  revalidatePath("/partner-logins");
   return { ok: true, username: user.username, password, name: user.name };
 }
 
@@ -45,6 +47,7 @@ export async function togglePartnerLogin(fd: FormData) {
   if (!user) return;
   await db.partnerUser.update({ where: { id }, data: { active: !user.active } });
   revalidatePath(`/partners/${user.partnerId}`);
+  revalidatePath("/partner-logins");
 }
 
 export async function deletePartnerLogin(fd: FormData) {
