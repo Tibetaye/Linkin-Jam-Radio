@@ -15,6 +15,10 @@ calendar for the three weekly shows, the airing log, invoices in ETB with 15% VA
 - **Messages**: airing notices, package-low alerts and invoice notices are created automatically for each contact.
   They stay “pending” until WhatsApp, SMS and email sending are connected (phase 5).
 - **Staff**: logins with roles (admin, producer, sales, finance).
+- **Program studio**: each Tuesday, Thursday and Saturday show as an episode with 4 segments and its ad breaks
+  (taken from the ad calendar) in a printable running order. Saturday searches the agreed news outlets for the
+  week's hot stories (about 25% Ethiopian, 25% African, 50% international); Tuesday and Thursday get topic ideas.
+  Claude writes each 8 to 9 minute segment in Amharic and lists the facts it used, marking any to check.
 - **Ad studio**: a brief per ad (message, offer, contact line, brochure or photos), three 1-minute Amharic script
   options written by Claude (drama or narrated, never inventing prices or claims), a line editor, voices from
   ElevenLabs (your actors' cloned voices with consent, or stock voices), background music by mood, mixing in the

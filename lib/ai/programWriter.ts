@@ -1,0 +1,240 @@
+import "server-only";
+import Anthropic from "@anthropic-ai/sdk";
+import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
+import { z } from "zod";
+import { COMPANY } from "../company";
+import { SHOWS, type ShowCode } from "../shows";
+import { formatGregorian } from "../dates";
+import { formatEthiopian } from "../ethiopian";
+
+const MODEL = "claude-opus-5-5";
+
+// Outlets Tata named for the Saturday news show, plus wire services that meet the same bar.
+export const NEWS_DOMAINS = [
+  "bbc.com", "cnn.com", "aljazeera.com", "fanamc.com", "fanabc.com", "ena.et", "ebc.et",
+  "addisstandard.com", "thereporterethiopia.com", "amharic.voanews.com", "voanews.com", "dw.com",
+  "reuters.com", "apnews.com", "africanews.com", "theeastafrican.co.ke",
+];
+
+const SHOW_BRIEF: Record<ShowCode, string> = {
+  SAT: "News interpretation and analysis: the week's hottest stories explained calmly, with background, what it means for listeners in Hawassa and Shashemene, and balanced views. About 25% Ethiopian, 25% African and 50% international news.",
+  TUE: "Entertainment and culture: music, film, art, fashion, sport personalities, festivals and Ethiopian traditions, told in a lively, warm way.",
+  THU: "General knowledge: science, health, history, geography, technology and how things work, explained simply with surprising facts listeners can share.",
+};
+
+const HOUSE_RULES = `You write for ${COMPANY.program} on ${COMPANY.station}, made by ${COMPANY.name} in Hawassa, Ethiopia. Each show is one hour: 4 topics of up to 10 minutes, each followed by an ad break.
+Rules:
+- Spoken text is natural, everyday Amharic (Ge'ez script) that listeners in Hawassa and Shashemene follow easily.
+- Never invent facts, figures, quotes or names. Attribute news to its outlet ("BBC reports…"). If something is uncertain or disputed, say so on air.
+- Be fair and calm on politics and conflict: give context and more than one view, avoid inflammatory language, and do not take sides.
+- Health and legal topics: general information only, and advise listeners to see a professional.`;
+
+export function programAiConfigured() {
+  return Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN) || process.env.AI_MOCK === "1";
+}
+
+const mock = () => process.env.AI_MOCK === "1";
+
+function describeDate(iso: string) {
+  return `${formatGregorian(iso, true)} (${formatEthiopian(iso, "en")} in the Ethiopian calendar)`;
+}
+
+type Fail = { error: string };
+
+function apiError(e: unknown): Fail {
+  if (e instanceof Anthropic.AuthenticationError) return { error: "The Anthropic API key is missing or wrong." };
+  if (e instanceof Anthropic.RateLimitError) return { error: "Too many requests right now. Wait a minute and try again." };
+  if (e instanceof Anthropic.APIError) return { error: `Claude API error (${e.status ?? "network"}). Please try again.` };
+  throw e;
+}
+
+// ---------- 1. Research with web search (returns plain notes with links) ----------
+
+async function research(prompt: string, domains: string[] | null, maxSearches: number): Promise<string | Fail> {
+  const client = new Anthropic();
+  const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: prompt }];
+  try {
+    for (let turn = 0; turn < 5; turn++) {
+      const res = await client.beta.messages.create({
+        model: MODEL,
+        max_tokens: 16000,
+        betas: ["server-side-fallback-2026-07-01"],
+        fallbacks: "default",
+        output_config: { effort: "medium" },
+        system: HOUSE_RULES,
+        tools: [
+          {
+            type: "web_search_20260318",
+            name: "web_search",
+            max_uses: maxSearches,
+            ...(domains ? { allowed_domains: domains } : {}),
+          },
+        ],
+        messages,
+      });
+      if (res.stop_reason === "refusal") return { error: "Claude declined this research request." };
+      messages.push({ role: "assistant", content: res.content });
+      if (res.stop_reason === "pause_turn") continue;
+      const text = res.content
+        .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
+        .map((b) => b.text)
+        .join("\n")
+        .trim();
+      return text || { error: "The search came back empty. Please try again." };
+    }
+    return { error: "The search took too long. Please try again." };
+  } catch (e) {
+    return apiError(e);
+  }
+}
+
+// ---------- 2. Turn notes into structured data ----------
+
+async function structure<T extends z.ZodType>(schema: T, instruction: string, effort: "low" | "medium" | "high", maxTokens = 16000): Promise<z.infer<T> | Fail> {
+  const client = new Anthropic();
+  try {
+    const res = await client.beta.messages.parse({
+      model: MODEL,
+      max_tokens: maxTokens,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort, format: betaZodOutputFormat(schema) },
+      system: HOUSE_RULES,
+      messages: [{ role: "user", content: instruction }],
+    });
+    if (res.stop_reason === "refusal") return { error: "Claude declined this request. Check the topic and try again." };
+    if (res.stop_reason === "max_tokens" || !res.parsed_output) return { error: "The answer came back incomplete. Please try again." };
+    return res.parsed_output as z.infer<T>;
+  } catch (e) {
+    return apiError(e);
+  }
+}
+
+// ---------- News gathering (Saturday) ----------
+
+const Story = z.object({
+  title: z.string().describe("Short headline in English"),
+  summary: z.string().describe("Three or four sentences in English: what happened, when, and why it matters"),
+  source: z.string().describe("Outlet name, e.g. BBC Amharic, Addis Standard"),
+  url: z.string().describe("Link to the article, or empty if none"),
+  region: z.enum(["ETHIOPIA", "AFRICA", "WORLD"]),
+  why: z.string().describe("One sentence on why listeners in southern Ethiopia would care"),
+});
+const StorySet = z.object({ stories: z.array(Story) });
+export type FoundStory = z.infer<typeof Story>;
+
+export async function findNews(airDate: string): Promise<{ stories: FoundStory[] } | Fail> {
+  if (mock()) return { stories: mockStories() };
+  const notes = await research(
+    `Today the team is preparing the Saturday news analysis show airing ${describeDate(airDate)}.
+Search the outlets available to you for the hottest, most-discussed stories of the past 7 days.
+Find 12 candidate stories: about 3 Ethiopian, 3 African (outside Ethiopia) and 6 international. Prefer stories with real consequences for ordinary people (prices, jobs, health, safety, education, sport, technology). Skip rumours and single-source claims.
+For each, give the headline, a 3–4 sentence factual summary with dates, the outlet and the article link, and why it matters to listeners in Hawassa and Shashemene.`,
+    NEWS_DOMAINS,
+    12,
+  );
+  if (typeof notes !== "string") return notes;
+  const res = await structure(StorySet, `Turn these research notes into the list of stories. Keep only facts in the notes; keep the links exactly.\n\n${notes}`, "low");
+  if ("error" in res) return res;
+  return { stories: res.stories.slice(0, 15) };
+}
+
+// ---------- Topic ideas (Tuesday and Thursday, or Saturday without news search) ----------
+
+const Idea = z.object({
+  title: z.string().describe("Short topic title in English"),
+  brief: z.string().describe("Two or three sentences in English: the angle, what to cover, and why it suits this show and date"),
+  source: z.string().describe("Where the information comes from, or 'general knowledge'"),
+});
+const IdeaSet = z.object({ ideas: z.array(Idea) });
+export type TopicIdea = z.infer<typeof Idea>;
+
+export async function suggestTopics(show: ShowCode, airDate: string, avoid: string[]): Promise<{ ideas: TopicIdea[] } | Fail> {
+  if (mock()) return { ideas: mockIdeas(show) };
+  const ask = `Suggest 8 topic ideas for the ${SHOWS[show].name} show airing ${describeDate(airDate)}.
+Show: ${SHOW_BRIEF[show]}
+Mix Ethiopian and international subjects, and connect to anything happening around this date (holidays, festivals, anniversaries, big releases or matches). Each topic must fill about 8 minutes of talk.
+${avoid.length ? `Already covered recently, so avoid: ${avoid.join("; ")}.` : ""}`;
+  if (show === "TUE") {
+    // Culture news changes week to week, so look it up.
+    const notes = await research(`${ask}\nSearch for this week's entertainment and culture news to ground at least half the ideas, and give a source for each.`, null, 6);
+    if (typeof notes !== "string") return notes;
+    const res = await structure(IdeaSet, `Turn these notes into the 8 topic ideas:\n\n${notes}`, "low");
+    return "error" in res ? res : { ideas: res.ideas.slice(0, 10) };
+  }
+  const res = await structure(IdeaSet, ask, "medium");
+  return "error" in res ? res : { ideas: res.ideas.slice(0, 10) };
+}
+
+// ---------- Writing one 10-minute segment ----------
+
+const Segment = z.object({
+  title_am: z.string().describe("The segment title in Amharic"),
+  script: z.string().describe(
+    "The full host script in Amharic. Separate paragraphs with blank lines. Put producer cues in square brackets in English, e.g. [music bed], [read slowly]. Start with a hook, end with a one-line hand-off to the ad break.",
+  ),
+  facts: z.array(z.object({ fact: z.string().describe("A key fact used, in English"), source: z.string().describe("Outlet or reference; write 'CHECK' if it should be verified before air") })),
+  estimated_minutes: z.number().describe("Spoken length at a relaxed radio pace"),
+});
+export type WrittenSegment = z.infer<typeof Segment>;
+
+export async function writeSegment(input: {
+  show: ShowCode;
+  airDate: string;
+  position: number;
+  title: string;
+  brief: string | null;
+  sourceNote: string | null;
+  otherTitles: string[];
+}): Promise<WrittenSegment | Fail> {
+  if (mock()) return mockSegment(input.title, input.position);
+  return structure(
+    Segment,
+    `Write segment ${input.position} of 4 for the ${SHOWS[input.show].name} show (${SHOWS[input.show].nameAm}) airing ${describeDate(input.airDate)}.
+Show: ${SHOW_BRIEF[input.show]}
+Topic: ${input.title}
+${input.brief ? `What to cover: ${input.brief}` : ""}
+${input.sourceNote ? `Source material: ${input.sourceNote}` : ""}
+Other segments in this episode (don't repeat them): ${input.otherTitles.join("; ") || "none yet"}.
+
+Length: 8 to 9 minutes when read aloud (about 900 to 1,100 Amharic words), so the segment plus its ad break fits the 15-minute block. ${input.position === 1 ? "As the first segment, open with a short welcome to the show." : ""}${input.position === 4 ? "As the last segment, close the show warmly after it, before the final break." : ""}
+Use only the facts given here and well-established general knowledge. List the key facts you used with their source; mark anything that needs checking with CHECK.`,
+    "high",
+    20000,
+  );
+}
+
+// ---------- Test-mode stand-ins ----------
+
+function mockStories(): FoundStory[] {
+  const r: Array<[FoundStory["region"], string]> = [
+    ["ETHIOPIA", "Addis Standard"], ["ETHIOPIA", "Fana"], ["ETHIOPIA", "ENA"],
+    ["AFRICA", "BBC"], ["AFRICA", "Al Jazeera"], ["AFRICA", "DW Amharic"],
+    ["WORLD", "CNN"], ["WORLD", "BBC"], ["WORLD", "Al Jazeera"], ["WORLD", "VOA Amharic"], ["WORLD", "DW"], ["WORLD", "The Reporter"],
+  ];
+  return r.map(([region, source], i) => ({
+    title: `Sample ${region.toLowerCase()} story ${i + 1} (test mode)`,
+    summary: "A test-mode stand-in. With the Anthropic key set, Claude searches the outlets you chose and writes a real summary here.",
+    source,
+    url: "",
+    region,
+    why: "Shows how stories are listed before you pick four.",
+  }));
+}
+
+function mockIdeas(show: ShowCode): TopicIdea[] {
+  return Array.from({ length: 8 }, (_, i) => ({
+    title: `Sample ${show === "TUE" ? "culture" : show === "THU" ? "knowledge" : "news"} topic ${i + 1} (test mode)`,
+    brief: "A test-mode stand-in. With the Anthropic key set, Claude suggests real topics for this show and date.",
+    source: "test mode",
+  }));
+}
+
+function mockSegment(title: string, position: number): WrittenSegment {
+  return {
+    title_am: `ርዕስ ${position}: ${title}`,
+    script: `[music bed]\n\nውድ አድማጮች፣ እንኳን ደህና መጣችሁ። ይህ የሙከራ ጽሑፍ ነው።\n\nእውነተኛው ስክሪፕት የAnthropic ቁልፍ ሲገባ በClaude ይጻፋል።\n\n[hand-off] ከአጭር ማስታወቂያ በኋላ እንመለሳለን።`,
+    facts: [{ fact: "Test-mode sample text", source: "CHECK" }],
+    estimated_minutes: 8.5,
+  };
+}

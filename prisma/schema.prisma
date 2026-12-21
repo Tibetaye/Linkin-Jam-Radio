@@ -266,3 +266,48 @@ model AppSetting {
   key   String @id
   value String
 }
+
+// ----- Program studio: the three weekly 1-hour shows -----
+
+// One show on one date. show: SAT | TUE | THU
+model Episode {
+  id        String     @id @default(cuid())
+  airDate   String     @unique // YYYY-MM-DD
+  show      String
+  notes     String?
+  createdAt DateTime   @default(now())
+  news      NewsItem[]
+  topics    Topic[]
+}
+
+// A candidate story found for an episode. region: ETHIOPIA | AFRICA | WORLD
+model NewsItem {
+  id        String   @id @default(cuid())
+  episodeId String
+  episode   Episode  @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+  title     String
+  summary   String
+  source    String
+  url       String?
+  region    String
+  why       String?
+  createdAt DateTime @default(now())
+}
+
+// One of the 4 ten-minute segments. script: the host's Amharic script. facts: [{fact, source}]
+model Topic {
+  id         String   @id @default(cuid())
+  episodeId  String
+  episode    Episode  @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+  position   Int      // 1-4
+  title      String
+  brief      String?  // what to cover, from staff or the chosen story
+  sourceNote String?
+  script     String?
+  facts      Json?
+  estMinutes Float?
+  status     String   @default("PLANNED") // PLANNED | DRAFTED | READY
+  updatedAt  DateTime @updatedAt
+
+  @@unique([episodeId, position])
+}
