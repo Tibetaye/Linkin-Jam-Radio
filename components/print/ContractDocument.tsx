@@ -4,6 +4,7 @@ import { formatGregorian } from "@/lib/dates";
 import { formatEthiopian } from "@/lib/ethiopian";
 import { formatEtb, vatOf } from "@/lib/money";
 import { packageByCode } from "@/lib/packages";
+import { DEFAULT_TERMS } from "@/lib/contracts";
 import { parseShows, SHOWS } from "@/lib/shows";
 import { LetterheadPage } from "./Letterhead";
 
@@ -25,6 +26,10 @@ export function ContractDocument({ c }: { c: Contract & { partner: Partner } }) 
   const base =
     c.pricingModel === "PACKAGE" ? c.packagePrice : c.pricingModel === "MONTHLY" ? c.monthlyFee : 0;
   const subtotal = base + c.productionFee;
+  const lines = (t: string | null) => (t ?? "").split("\n").map((x) => x.trim()).filter(Boolean);
+  // Old package contracts without their own list fall back to the standard package wording.
+  const benefits = c.benefits ? lines(c.benefits) : pkg ? pkg.benefits.map((b, i) => `${b} / ${pkg.benefitsAm[i]}`) : [];
+  const terms = c.terms !== null ? lines(c.terms) : DEFAULT_TERMS;
   return (
     <LetterheadPage>
       <div className="flex flex-wrap justify-between gap-4">
@@ -93,22 +98,22 @@ export function ContractDocument({ c }: { c: Contract & { partner: Partner } }) 
         </tbody>
       </table>
 
-      {pkg && (
+      {benefits.length > 0 && (
         <div className="mt-6">
-          <p className="text-sm font-semibold">Included in the package / በጥቅሉ የተካተቱ</p>
+          <p className="text-sm font-semibold">Included / የተካተቱ</p>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
-            {pkg.benefits.map((b, i) => (
-              <li key={b}>{b}<span className="block text-xs text-slate-500">{pkg.benefitsAm[i]}</span></li>
-            ))}
+            {benefits.map((b) => {
+              const [en, am] = b.split(" / ");
+              return <li key={b}>{en}{am && <span className="block text-xs text-slate-500">{am}</span>}</li>;
+            })}
           </ul>
         </div>
       )}
 
       <div className="mt-6 text-sm">
-        <p className="font-semibold">Conditions</p>
+        <p className="font-semibold">Conditions / ሁኔታዎች</p>
         <ul className="mt-2 list-disc space-y-1 pl-5">
-          <li>Every spot is at most 60 seconds long.</li>
-          <li>The sponsor approves each ad script and recording before it airs.</li>
+          {terms.map((t) => <li key={t}>{t}</li>)}
           <li>{c.pricesIncludeVat ? "Prices include VAT at 15%." : "Prices exclude VAT; invoices add VAT at 15%."}</li>
           {c.notes && <li>{c.notes}</li>}
         </ul>

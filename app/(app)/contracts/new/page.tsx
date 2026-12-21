@@ -27,6 +27,7 @@ export default async function NewContractPage({ searchParams }: { searchParams: 
     productionFee: chosen.production * 100,
     sponsorPackage: chosen.code,
     pricesIncludeVat: true,
+    benefits: chosen.benefits.map((b, i) => `${b} / ${chosen.benefitsAm[i]}`).join("\n"),
   };
   const q = (code?: string) => `/contracts/new?${new URLSearchParams({ ...(partner ? { partner } : {}), ...(code ? { pkg: code } : {}) })}`;
   return (
@@ -52,6 +53,11 @@ export default async function NewContractPage({ searchParams }: { searchParams: 
               <span className="block text-xs text-slate-500">Per spot, package or monthly</span>
             </Link>
           </div>
+          <p className="mb-3 text-sm text-slate-600">
+            {chosen
+              ? `The ${chosen.name} package is filled in below. Change anything for this company before saving: price per spot, number of spots, dates, production fee, VAT, what’s included and the conditions.`
+              : "Pick a standard package to fill in the form, or enter your own terms."}
+          </p>
           <form key={chosen?.code ?? "custom"} action={createContract} className="card space-y-4">
             <div>
               <label className="label" htmlFor="partnerId">Partner</label>

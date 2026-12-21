@@ -78,6 +78,8 @@ model Contract {
   productionFee    Int      @default(0) // ad production charge, added to the first invoice
   pricesIncludeVat Boolean  @default(false) // the sponsorship packages are quoted with VAT included
   sponsorPackage   String?  // 3M | 6M | 1Y when made from a sponsorship package
+  benefits         String?  // what's included, one per line (editable per company)
+  terms            String?  // conditions, one per line (editable per company)
   notes            String?
   createdAt        DateTime @default(now())
   bookings         Booking[]

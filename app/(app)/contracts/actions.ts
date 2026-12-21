@@ -29,6 +29,8 @@ function contractData(fd: FormData) {
     productionFee: etbToSantim(String(fd.get("productionFee") ?? "")),
     sponsorPackage: ["3M", "6M", "1Y"].includes(String(fd.get("sponsorPackage"))) ? String(fd.get("sponsorPackage")) : null,
     notes: String(fd.get("notes") ?? "").trim() || null,
+    benefits: String(fd.get("benefits") ?? "").trim() || null,
+    terms: String(fd.get("terms") ?? "").trim() || null,
   };
 }
 

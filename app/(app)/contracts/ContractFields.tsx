@@ -1,11 +1,12 @@
 import type { Contract } from "@prisma/client";
 import { addDays, todayIso } from "@/lib/dates";
 import { SHOWS, type ShowCode } from "@/lib/shows";
+import { DEFAULT_TERMS } from "@/lib/contracts";
 
 const etb = (santim?: number) => (santim ? (santim / 100).toFixed(2) : "");
 
 export type ContractPreset = Partial<Pick<Contract,
-  "title" | "endDate" | "pricingModel" | "spotsPerWeek" | "ratePerSpot" | "packageSpots" | "packagePrice" | "productionFee" | "sponsorPackage" | "pricesIncludeVat" | "notes">>;
+  "title" | "endDate" | "pricingModel" | "spotsPerWeek" | "ratePerSpot" | "packageSpots" | "packagePrice" | "productionFee" | "sponsorPackage" | "pricesIncludeVat" | "benefits" | "terms" | "notes">>;
 
 export function ContractFields({ c, preset }: { c?: Contract; preset?: ContractPreset }) {
   const today = todayIso();
@@ -75,6 +76,14 @@ export function ContractFields({ c, preset }: { c?: Contract; preset?: ContractP
       <div>
         <label className="label" htmlFor="paymentTermsDays">Payment due after (days)</label>
         <input className="input" id="paymentTermsDays" name="paymentTermsDays" type="number" min={0} defaultValue={v.paymentTermsDays ?? 15} />
+      </div>
+      <div className="sm:col-span-2">
+        <label className="label" htmlFor="benefits">What’s included for this company (one per line, printed on the agreement)</label>
+        <textarea className="input" id="benefits" name="benefits" rows={5} defaultValue={v.benefits ?? ""} placeholder="e.g. Discount on the price" />
+      </div>
+      <div className="sm:col-span-2">
+        <label className="label" htmlFor="terms">Conditions (one per line, printed on the agreement)</label>
+        <textarea className="input" id="terms" name="terms" rows={4} defaultValue={v.terms ?? DEFAULT_TERMS.join("\n")} />
       </div>
       <div className="sm:col-span-2">
         <label className="label" htmlFor="notes">Notes</label>
