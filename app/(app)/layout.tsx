@@ -1,25 +1,11 @@
 import Image from "next/image";
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { destroySession, requireStaff } from "@/lib/auth";
 import { COMPANY } from "@/lib/company";
+import { GroupTabs, SideNav } from "@/components/AppNav";
 import { formatEthiopian } from "@/lib/ethiopian";
 import { formatGregorian, todayIso } from "@/lib/dates";
 
-const NAV = [
-  { href: "/", label: "Dashboard", am: "ዳሽቦርድ" },
-  { href: "/calendar", label: "Ad calendar", am: "የማስታወቂያ ቀን መቁጠሪያ" },
-  { href: "/program", label: "Weekly programs", am: "የሳምንቱ ፕሮግራሞች" },
-  { href: "/ads", label: "Ad studio", am: "የማስታወቂያ ስቱዲዮ" },
-  { href: "/partners", label: "Partners", am: "አጋሮች" },
-  { href: "/partner-logins", label: "Partner logins", am: "የአጋሮች መግቢያ" },
-  { href: "/contracts", label: "Contracts", am: "ውሎች" },
-  { href: "/invoices", label: "Invoices", am: "ደረሰኞች" },
-  { href: "/messages", label: "Messages", am: "መልዕክቶች" },
-  { href: "/letters", label: "Letters", am: "ደብዳቤዎች" },
-  { href: "/packages", label: "Sponsorship packages", am: "የስፖንሰርሺፕ ጥቅሎች" },
-  { href: "/staff", label: "Staff", am: "ሰራተኞች" },
-];
 
 async function logout() {
   "use server";
@@ -43,14 +29,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </div>
         </div>
         <div className="mx-4 mb-3 h-0.5 w-12 bg-gold" />
-        <nav className="flex gap-1 overflow-x-auto px-2 pb-2 md:flex-col md:overflow-visible">
-          {NAV.map((n) => (
-            <Link key={n.href} href={n.href} className="whitespace-nowrap rounded-lg px-3 py-2 text-sm hover:bg-brand-soft">
-              <span className="block font-medium">{n.label}</span>
-              <span className="hidden text-xs text-slate-500 md:block">{n.am}</span>
-            </Link>
-          ))}
-        </nav>
+        <SideNav />
         <div className="hidden p-4 text-xs text-slate-500 md:block">
           <p>{formatGregorian(today, true)}</p>
           <p>{formatEthiopian(today)}</p>
@@ -61,6 +40,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       </aside>
       <main className="flex-1 p-4 md:p-8">
+        <GroupTabs />
         {children}
         <footer className="no-print mt-12 border-t border-slate-200 pt-4 text-center text-xs text-slate-400">
           {COMPANY.name} · “{COMPANY.tagline}”
