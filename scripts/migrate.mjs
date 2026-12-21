@@ -11,4 +11,17 @@ if (!url) {
   );
   process.exit(1);
 }
-execSync("npx prisma migrate deploy", { stdio: "inherit", env: { ...process.env, DATABASE_URL: url } });
+// Hosted Postgres (Prisma Postgres, poolers) can refuse the migration lock, so skip it:
+// only one deploy runs at a time on Vercel anyway.
+const env = { ...process.env, DATABASE_URL: url, PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK: "1" };
+console.log(`Migrating database at ${new URL(url.replace(/^prisma\+/, "")).host}`);
+for (let attempt = 1; ; attempt++) {
+  try {
+    execSync("npx prisma migrate deploy", { stdio: "inherit", env });
+    break;
+  } catch (e) {
+    if (attempt >= 3) throw e;
+    console.log(`Migration attempt ${attempt} failed, retrying in 5 seconds…`);
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+}
