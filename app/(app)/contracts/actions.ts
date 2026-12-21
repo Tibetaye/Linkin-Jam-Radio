@@ -7,6 +7,7 @@ import { requireStaff } from "@/lib/auth";
 import { etbToSantim } from "@/lib/money";
 import { autoBook } from "@/lib/booking";
 import { generateInvoice } from "@/lib/invoices";
+import { autoInvoiceContract } from "@/lib/autoInvoice";
 
 function contractData(fd: FormData) {
   const shows = ["SAT", "TUE", "THU"].filter((s) => fd.get(`show_${s}`) === "on");
@@ -34,18 +35,28 @@ function contractData(fd: FormData) {
   };
 }
 
+function invoiceNote(made: number, model: string) {
+  if (made > 0) return `Contract saved. ${made} invoice${made === 1 ? " was" : "s were"} created automatically as ${made === 1 ? "a draft" : "drafts"}. Check ${made === 1 ? "it" : "them"} under Invoices and press "Mark as sent".`;
+  if (model === "PER_SPOT") return "Contract saved. The invoice for aired spots is created automatically at the end of each month.";
+  return "Contract saved.";
+}
+
 export async function createContract(fd: FormData) {
   await requireStaff();
   const c = await db.contract.create({ data: { partnerId: String(fd.get("partnerId")), ...contractData(fd) } });
-  redirect(`/contracts/${c.id}`);
+  const made = await autoInvoiceContract(c.id);
+  revalidatePath("/invoices");
+  redirect(`/contracts/${c.id}?msg=${encodeURIComponent(invoiceNote(made, c.pricingModel))}`);
 }
 
 export async function updateContract(fd: FormData) {
   await requireStaff();
   const id = String(fd.get("id"));
-  await db.contract.update({ where: { id }, data: contractData(fd) });
+  const c = await db.contract.update({ where: { id }, data: contractData(fd) });
+  const made = await autoInvoiceContract(id);
   revalidatePath(`/contracts/${id}`);
-  redirect(`/contracts/${id}?msg=${encodeURIComponent("Contract saved.")}`);
+  revalidatePath("/invoices");
+  redirect(`/contracts/${id}?msg=${encodeURIComponent("Contract saved. " + (made ? invoiceNote(made, c.pricingModel) : ""))}`);
 }
 
 export async function deleteContract(fd: FormData) {

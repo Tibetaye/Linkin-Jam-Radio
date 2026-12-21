@@ -1,11 +1,13 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
+import { runAutoInvoicing } from "@/lib/autoInvoice";
 import { todayIso } from "@/lib/dates";
 import { formatEtb } from "@/lib/money";
 import { invoiceState } from "@/lib/invoices";
 import { Badge, Empty, PageHeader } from "@/components/ui";
 
 export default async function InvoicesPage() {
+  await runAutoInvoicing();
   const today = todayIso();
   const invoices = await db.invoice.findMany({
     include: { partner: true, payments: true },

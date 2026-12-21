@@ -14,7 +14,12 @@ type Line = { description: string; quantity: number; unitPrice: number; amount: 
 // Builds an invoice for one contract and period from the contract terms and the airing log.
 // Per spot: every aired, not yet invoiced spot in the period. Package: the package price, once.
 // Monthly: the monthly fee for the period.
-export async function generateInvoice(contractId: string, periodStart: string, periodEnd: string) {
+export async function generateInvoice(
+  contractId: string,
+  periodStart: string,
+  periodEnd: string,
+  part: { k: number; n: number } = { k: 0, n: 1 }, // package installment k of n (0-based)
+) {
   const contract = await db.contract.findUniqueOrThrow({ where: { id: contractId } });
   const lines: Line[] = [];
   let bookingIds: string[] = [];
@@ -45,12 +50,17 @@ export async function generateInvoice(contractId: string, periodStart: string, p
     bookingIds = aired.map((b) => b.id);
   } else if (contract.pricingModel === "PACKAGE") {
     const existing = await db.invoice.count({ where: { contractId, kind: "PACKAGE" } });
-    if (existing > 0) return { error: "This package has already been invoiced." } as const;
+    if (existing >= part.n) return { error: "This package has already been invoiced." } as const;
+    const k = Math.max(part.k, existing);
+    const share = Math.round(contract.packagePrice / part.n);
+    const amount = k === part.n - 1 ? contract.packagePrice - share * (part.n - 1) : share;
     lines.push({
-      description: `Advertising package: ${contract.packageSpots} spots of 60 seconds (${contract.title})`,
+      description:
+        `Advertising package: ${contract.packageSpots} spots of 60 seconds (${contract.title})` +
+        (part.n > 1 ? `, installment ${k + 1} of ${part.n}` : ""),
       quantity: 1,
-      unitPrice: contract.packagePrice,
-      amount: contract.packagePrice,
+      unitPrice: amount,
+      amount,
     });
   } else {
     lines.push({

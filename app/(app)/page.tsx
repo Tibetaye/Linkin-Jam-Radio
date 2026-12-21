@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
+import { runAutoInvoicing } from "@/lib/autoInvoice";
 import { addDays, startOfWeek, todayIso } from "@/lib/dates";
 import { formatEtb } from "@/lib/money";
 import { invoiceState } from "@/lib/invoices";
@@ -8,6 +9,7 @@ import { HomeCharts } from "@/components/charts/HomeCharts";
 import { Badge, DualDate, Empty, PageHeader, Stat } from "@/components/ui";
 
 export default async function Dashboard() {
+  await runAutoInvoicing();
   const today = todayIso();
   const weekStart = startOfWeek(today);
   const weekEnd = addDays(weekStart, 6);

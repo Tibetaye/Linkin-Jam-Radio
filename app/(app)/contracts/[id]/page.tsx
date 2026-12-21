@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
-import { addDays, startOfWeek, todayIso } from "@/lib/dates";
+import { addDays, formatGregorian, startOfWeek, todayIso } from "@/lib/dates";
+import { installmentCount, installmentDates } from "@/lib/autoInvoice";
 import { formatEtb } from "@/lib/money";
 import { contractStatus, packageBalance, PRICING_LABELS } from "@/lib/contracts";
 import { Badge, PageHeader } from "@/components/ui";
@@ -78,18 +79,24 @@ export default async function ContractPage({
         </form>
 
         <form action={invoiceAction} className="card space-y-3">
-          <h2 className="font-semibold">Create invoice</h2>
+          <h2 className="font-semibold">Invoices</h2>
           <p className="text-sm text-slate-600">
-            {c.pricingModel === "PER_SPOT" && "Bills every aired spot in the period that isn’t on an invoice yet."}
-            {c.pricingModel === "PACKAGE" && `Bills the package price of ${formatEtb(c.packagePrice)} once.`}
-            {c.pricingModel === "MONTHLY" && `Bills the monthly fee of ${formatEtb(c.monthlyFee)}.`} 15% VAT is added.
+            Invoices are created automatically as drafts.{" "}
+            {c.pricingModel === "PER_SPOT" && "The spots that aired are billed at the end of each month."}
+            {c.pricingModel === "PACKAGE" &&
+              (installmentCount(c) > 1
+                ? `The package is billed in ${installmentCount(c)} installments: ${installmentDates(c).map((d) => formatGregorian(d)).join(" and ")}.`
+                : "The package is billed as soon as the contract is saved.")}
+            {c.pricingModel === "MONTHLY" && `The monthly fee of ${formatEtb(c.monthlyFee)} is billed at the start of each month.`}{" "}
+            {c.pricesIncludeVat ? "Prices include 15% VAT." : "15% VAT is added."}
           </p>
+          <p className="text-xs text-slate-500">To bill something extra now, choose a period and press the button.</p>
           <input type="hidden" name="id" value={c.id} />
           <div className="grid grid-cols-2 gap-3">
             <div><label className="label">Period start</label><input className="input" type="date" name="periodStart" defaultValue={first} /></div>
             <div><label className="label">Period end</label><input className="input" type="date" name="periodEnd" defaultValue={last} /></div>
           </div>
-          <button className="btn">Create invoice</button>
+          <button className="btn-ghost">Create invoice now</button>
           {c.invoices.length > 0 && (
             <ul className="text-sm">
               {c.invoices.map((inv) => (
