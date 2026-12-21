@@ -57,7 +57,11 @@ function geminiError(e: unknown): Fail {
         e.message.replace(/\s+/g, " ").replace(/https?:\/\/\S+/g, "").slice(0, 220);
       return { error: `The free Gemini limit is used up for now. Wait a minute (or until tomorrow) and try again.${quota ? ` (Google says: ${quota})` : ""}` };
     }
-    if (e.status === 503) return { error: "Google's free Gemini service is busy right now. Try again in a few minutes." };
+    if (e.status === 503) {
+      console.error("Gemini 503:", e.message);
+      const why = e.message.replace(/\s+/g, " ").replace(/https?:\/\/\S+/g, "").slice(0, 200);
+      return { error: `Google's free Gemini service is busy right now. Try again in a few minutes. (${why})` };
+    }
     return { error: `Gemini error (${e.status}). Please try again.` };
   }
   console.error("Gemini request failed:", e);
