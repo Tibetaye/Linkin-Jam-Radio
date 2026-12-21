@@ -2,6 +2,7 @@
 
 import type { TakeInfo } from "@/app/(app)/ads/actions";
 import { LineNote, type LineNoteT } from "./DirectorPanel";
+import { SFX, SFX_LABEL, type SfxName } from "@/lib/mixSettings";
 
 type Line = { speaker: string; text: string; cue: string };
 
@@ -31,6 +32,9 @@ export function Booth({
   directorOn,
   directing,
   onDirect,
+  sfx,
+  onSfx,
+  onPreviewSfx,
 }: {
   lines: Line[];
   line: number;
@@ -53,6 +57,9 @@ export function Booth({
   directorOn: boolean;
   directing: string | null;
   onDirect: () => void;
+  sfx: SfxName;
+  onSfx: (name: SfxName) => void;
+  onPreviewSfx: (name: SfxName) => void;
 }) {
   const l = lines[line];
   const next = lines[line + 1];
@@ -111,6 +118,19 @@ export function Booth({
           <p lang="am" className="mt-2 border-t border-slate-800 pt-2 text-sm text-slate-500">
             Next · {next.speaker}: {next.text}
           </p>
+        )}
+      </div>
+
+      {/* sound effect for this line */}
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <label className="flex items-center gap-2 text-slate-300">
+          Sound effect as this line starts
+          <select className="rounded bg-slate-800 px-2 py-1 text-slate-200" value={sfx} onChange={(e) => onSfx(e.target.value as SfxName)} data-testid="line-sfx">
+            {SFX.map((n) => <option key={n} value={n}>{SFX_LABEL[n]}</option>)}
+          </select>
+        </label>
+        {sfx !== "none" && (
+          <button type="button" className="rounded bg-slate-700 px-2 py-1 text-slate-200" onClick={() => onPreviewSfx(sfx)}>▶ Hear it</button>
         )}
       </div>
 

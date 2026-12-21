@@ -1,7 +1,6 @@
 "use client";
 
-import { EQ_LABEL, EQ_PRESETS, type EqPreset, type MixSettings } from "@/lib/mixSettings";
-import { LOUDNESS_LABEL, type LoudnessTarget } from "../mixer";
+import { EQ_LABEL, EQ_PRESETS, LOUDNESS, LOUDNESS_TEXT, VOICE_FX, VOICE_FX_LABEL, type EqPreset, type Loudness, type MixSettings, type VoiceFx } from "@/lib/mixSettings";
 import { SPEAKER_COLORS } from "./Timeline";
 
 export type MeterRefs = React.MutableRefObject<Record<string, HTMLDivElement | null>>;
@@ -111,6 +110,20 @@ export function Console({
             >
               {EQ_PRESETS.map((p) => <option key={p} value={p}>{EQ_LABEL[p]}</option>)}
             </select>
+            <select
+              className="w-full rounded bg-slate-800 px-1 py-1 text-[11px] text-slate-200"
+              value={v.fx}
+              aria-label={`${sp} effect`}
+              onChange={(e) => voice(sp, { fx: e.target.value as VoiceFx })}
+            >
+              {VOICE_FX.map((f) => <option key={f} value={f}>{VOICE_FX_LABEL[f]}</option>)}
+            </select>
+            {(v.fx === "room" || v.fx === "hall" || v.fx === "echo") && (
+              <label className="w-full text-center text-[10px] text-slate-400">
+                Amount {Math.round(v.fxMix * 100)}%
+                <input type="range" min={0} max={1} step={0.05} value={v.fxMix} onChange={(e) => voice(sp, { fxMix: Number(e.target.value) })} className="w-full accent-violet-400" aria-label={`${sp} effect amount`} />
+              </label>
+            )}
             <label className="flex items-center gap-1 text-[11px] text-slate-300">
               <input type="checkbox" checked={v.comp} onChange={(e) => voice(sp, { comp: e.target.checked })} /> Compressor
             </label>
@@ -162,9 +175,9 @@ export function Console({
         <MuteSolo label="music" mute={settings.music.mute} solo={settings.music.solo} onMute={() => music({ mute: !settings.music.mute })} onSolo={() => music({ solo: !settings.music.solo })} />
       </Strip>
 
-      {hasSfx && (
+      {(hasSfx || Object.values(settings.lineSfx).some((x) => x !== "none")) && (
         <Strip title="SFX" color="#f472b6">
-          <p className="text-center text-[10px] leading-tight text-slate-500">12 dB under the voice at 0 dB</p>
+          <p className="text-center text-[10px] leading-tight text-slate-500">Pick effects per line in the voice booth</p>
           <div className="flex items-end gap-2">
             <Fader value={settings.sfx.gainDb} label="Effects" onChange={(g) => sfx({ gainDb: g })} />
             <Meter id="sfx" meters={meters} />
@@ -179,11 +192,11 @@ export function Console({
           className="w-full rounded bg-slate-800 px-1 py-1 text-[11px] text-slate-200"
           value={settings.master.loudness}
           aria-label="Loudness target"
-          onChange={(e) => onChange({ ...settings, master: { loudness: Number(e.target.value) as LoudnessTarget } })}
+          onChange={(e) => onChange({ ...settings, master: { loudness: Number(e.target.value) as Loudness } })}
         >
-          {([-23, -16] as LoudnessTarget[]).map((l) => <option key={l} value={l}>{l} LUFS</option>)}
+          {LOUDNESS.map((l) => <option key={l} value={l}>{l} LUFS</option>)}
         </select>
-        <p className="text-center text-[10px] leading-tight text-slate-500">{LOUDNESS_LABEL[settings.master.loudness].split(" (")[0]}</p>
+        <p className="text-center text-[10px] leading-tight text-slate-500">{LOUDNESS_TEXT[settings.master.loudness]}</p>
         <div className="flex items-end gap-1">
           <Meter id="master:l" meters={meters} />
           <Meter id="master:r" meters={meters} />

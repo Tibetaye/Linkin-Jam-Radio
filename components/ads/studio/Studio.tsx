@@ -592,7 +592,7 @@ export function Studio({
         </div>
       )}
 
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)]">
         <section className="rounded-lg border border-slate-800 bg-slate-900/60 p-3">
           <Booth
             lines={lines}
@@ -616,6 +616,23 @@ export function Studio({
             directorOn={directorOn}
             directing={directing}
             onDirect={() => direct(line)}
+            sfx={settings.lineSfx[String(line)] ?? "none"}
+            onSfx={(name) => {
+              changeSettings({ ...settingsRef.current, lineSfx: { ...settingsRef.current.lineSfx, [String(line)]: name } });
+              if (graphRef.current) play(currentPos());
+            }}
+            onPreviewSfx={(name) => {
+              const b = prepRef.current?.builtinSfx[name];
+              if (!b) return;
+              const ctx = ensureCtx();
+              ctx.resume();
+              const src = ctx.createBufferSource();
+              src.buffer = b.buffer;
+              const g = ctx.createGain();
+              g.gain.value = Math.min(4, b.gain * previewGain());
+              src.connect(g).connect(ctx.destination);
+              src.start();
+            }}
           />
           <div className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-800 pt-3 text-xs sm:grid-cols-4">
             <div><p className="text-slate-500">Speech</p><p className="font-semibold text-white">{prep ? (prep.lineSeconds.reduce((a, b) => a + b, 0) / prep.plan.rate).toFixed(1) : "—"} s</p></div>
@@ -649,7 +666,7 @@ export function Studio({
             Length {total.toFixed(1)} s · {analysis ? `${analysis.lufs.toFixed(1)} LUFS · peak ${analysis.peakDb.toFixed(1)} dB` : "measuring…"}
           </p>
         </div>
-        <Timeline prep={prep} speakers={speakers} duckDb={settings.music.duckDb} position={position} line={line} onSeek={seek} onPickLine={(i) => phase === "idle" && setLine(i)} />
+        <Timeline prep={prep} lineSfx={settings.lineSfx} speakers={speakers} duckDb={settings.music.duckDb} position={position} line={line} onSeek={seek} onPickLine={(i) => phase === "idle" && setLine(i)} />
         <p className="mt-1 text-[11px] text-slate-500">Click the timeline to jump there. Click a clip to open its line in the voice booth. Dashed clips are not recorded yet.</p>
       </section>
       <DirectorPanel

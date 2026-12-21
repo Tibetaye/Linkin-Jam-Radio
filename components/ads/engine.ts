@@ -10,7 +10,8 @@
 //   the voices from where they actually speak (fast duck, slow release, lift in pauses).
 // - Master: glue compressor, loudness to −23 LUFS (EBU R128) or −16, peak limiter at −1 dBFS.
 
-import type { EqPreset, MixSettings } from "@/lib/mixSettings";
+import { SFX, type EqPreset, type MixSettings, type SfxName } from "@/lib/mixSettings";
+import { impulse, makeSfx } from "./sfx";
 import { CEILING_DB, LIMIT, RATE, builtInMusic, db, limit, measureLufs, planTiming, trimSilence, type Plan } from "./mixer";
 
 const VOICE_REF = -20; // every line is levelled to this loudness before the mix
@@ -33,6 +34,7 @@ export type Prep = {
   over: number; // seconds over the minute (0 when it fits)
   speaking: boolean[];
   voiceLufs: number; // loudness of the processed voices
+  builtinSfx: Partial<Record<SfxName, { buffer: AudioBuffer; gain: number }>>;
 };
 
 // Gentle noise gate (downward expander) for each recording: between words, room noise and hiss are
@@ -150,9 +152,14 @@ export async function prepareMix(opts: {
   const musicLufs = await measureLufs(music, 0, Math.min(music.duration, 20));
   const fxGain = await Promise.all(opts.effects.map(async (fx) => (fx ? db(VOICE_REF - 12 - (await measureLufs(fx))) : 0)));
 
+  const builtinSfx: Prep["builtinSfx"] = {};
+  for (const name of SFX) {
+    const b = await makeSfx(name);
+    if (b) builtinSfx[name] = { buffer: b, gain: db(VOICE_REF - 12 - (await measureLufs(b))) };
+  }
   const prep: Prep = {
     voices, lineSeconds, speakers: opts.speakers, lineGain, effects: opts.effects, fxGain, music, musicLufs,
-    plan, starts, speechEnd, total, over, speaking, voiceLufs: VOICE_REF,
+    plan, starts, speechEnd, total, over, speaking, voiceLufs: VOICE_REF, builtinSfx,
   };
   // Measure the voices after EQ and compression once, so the music sits at the right level under them.
   if (voices.some(Boolean)) {
@@ -168,12 +175,14 @@ export async function prepareMix(opts: {
 
 function voiceOnlySettings(speakers: string[]): MixSettings {
   const voices: MixSettings["voices"] = {};
-  for (const sp of speakers) voices[sp] = { gainDb: 0, mute: false, solo: false, eq: "clear", comp: true, pan: 0 };
+  for (const sp of speakers) voices[sp] = { gainDb: 0, mute: false, solo: false, eq: "clear", comp: true, pan: 0, fx: "none", fxMix: 0.25 };
   return {
     voices,
     music: { gainDb: 0, mute: true, solo: false, duckDb: 17, builtIn: false },
     sfx: { gainDb: 0, mute: true, solo: false },
-    master: { loudness: -23 },
+    lineSfx: {},
+    master: { loudness: -16 },
+    version: 2,
   };
 }
 
@@ -209,16 +218,23 @@ export function musicCurve(prep: Prep, duckDb: number): Float32Array {
 
 // ---------- the audio graph ----------
 
-const EQ: Record<EqPreset, { hpf: number; mud: number; presence: number; air: number }> = {
-  clear: { hpf: 90, mud: -2, presence: 3, air: 1.5 },
-  warm: { hpf: 75, mud: 0, presence: 1.5, air: 0 },
-  bright: { hpf: 100, mud: -3, presence: 4.5, air: 3 },
-  flat: { hpf: 60, mud: 0, presence: 0, air: 0 },
+const EQ: Record<EqPreset, { hpf: number; body: number; mud: number; presence: number; air: number }> = {
+  clear: { hpf: 90, body: 0, mud: -2, presence: 3, air: 1.5 },
+  announcer: { hpf: 70, body: 3, mud: -3, presence: 3.5, air: 2 }, // deep, close "radio voice"
+  warm: { hpf: 75, body: 2, mud: 0, presence: 1.5, air: 0 },
+  bright: { hpf: 100, body: -1, mud: -3, presence: 4.5, air: 3 },
+  flat: { hpf: 60, body: 0, mud: 0, presence: 0, air: 0 },
 };
 
 type VoiceStripNodes = {
   input: GainNode;
   hpf: BiquadFilterNode;
+  body: BiquadFilterNode;
+  dry: GainNode;
+  room: GainNode;
+  hall: GainNode;
+  echo: GainNode;
+  tel: GainNode;
   mud: BiquadFilterNode;
   presence: BiquadFilterNode;
   air: BiquadFilterNode;
@@ -293,6 +309,9 @@ export function buildGraph(
   }
 
   const voices: Record<string, VoiceStripNodes> = {};
+  const roomIr = impulse(ctx, 0.5, 4);
+  const hallIr = impulse(ctx, 2.2, 3);
+  const telCurve = new Float32Array(1024).map((_, i) => Math.tanh(((i / 1023) * 2 - 1) * 3) / Math.tanh(3));
   for (const sp of [...new Set(prep.speakers)]) {
     const input = ctx.createGain();
     const hpf = ctx.createBiquadFilter();
@@ -313,12 +332,49 @@ export function buildGraph(
     comp.knee.value = 6;
     comp.attack.value = 0.005;
     comp.release.value = 0.18;
+    const body = ctx.createBiquadFilter();
+    body.type = "lowshelf";
+    body.frequency.value = 150;
     const fader = ctx.createGain();
     const pan = ctx.createStereoPanner();
     const meter = analyser(ctx);
-    input.connect(hpf).connect(mud).connect(presence).connect(air).connect(comp).connect(fader).connect(pan).connect(glue);
+    input.connect(hpf).connect(body).connect(mud).connect(presence).connect(air).connect(comp);
+    // effects: dry signal plus sends to a small room, a hall, an echo, or the telephone sound instead of dry
+    const dry = ctx.createGain();
+    comp.connect(dry).connect(fader);
+    const room = ctx.createGain();
+    const roomC = ctx.createConvolver();
+    roomC.buffer = roomIr;
+    comp.connect(roomC).connect(room).connect(fader);
+    const hall = ctx.createGain();
+    const hallC = ctx.createConvolver();
+    hallC.buffer = hallIr;
+    comp.connect(hallC).connect(hall).connect(fader);
+    const echo = ctx.createGain();
+    const delay = ctx.createDelay(1);
+    delay.delayTime.value = 0.32;
+    const fb = ctx.createGain();
+    fb.gain.value = 0.35;
+    const dlp = ctx.createBiquadFilter();
+    dlp.type = "lowpass";
+    dlp.frequency.value = 3500;
+    comp.connect(delay).connect(dlp).connect(fb).connect(delay);
+    dlp.connect(echo).connect(fader);
+    const tel = ctx.createGain();
+    const thp = ctx.createBiquadFilter();
+    thp.type = "highpass";
+    thp.frequency.value = 450;
+    thp.Q.value = 1;
+    const tlp = ctx.createBiquadFilter();
+    tlp.type = "lowpass";
+    tlp.frequency.value = 3000;
+    tlp.Q.value = 1;
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = telCurve;
+    comp.connect(thp).connect(tlp).connect(shaper).connect(tel).connect(fader);
+    fader.connect(pan).connect(glue);
     pan.connect(meter);
-    voices[sp] = { input, hpf, mud, presence, air, comp, fader, pan, meter };
+    voices[sp] = { input, hpf, body, mud, presence, air, comp, dry, room, hall, echo, tel, fader, pan, meter };
   }
 
   const sfxFader = ctx.createGain();
@@ -344,17 +400,28 @@ export function buildGraph(
     if (live) p.setTargetAtTime(v, (ctx as AudioContext).currentTime, 0.03);
     else p.value = v;
   };
+  let current = settings;
   const apply = (s: MixSettings) => {
+    current = s;
     for (const [sp, n] of Object.entries(voices)) {
       const v = s.voices[sp];
       const eq = EQ[v?.eq ?? "clear"];
       set(n.hpf.frequency, eq.hpf);
+      set(n.body.gain, eq.body);
+      const fx = v?.fx ?? "none";
+      const wet = v?.fxMix ?? 0.25;
+      set(n.dry.gain, fx === "telephone" ? 0 : 1);
+      set(n.tel.gain, fx === "telephone" ? 1.6 : 0);
+      set(n.room.gain, fx === "room" ? wet * 1.2 : 0);
+      set(n.hall.gain, fx === "hall" ? wet * 0.8 : 0);
+      set(n.echo.gain, fx === "echo" ? wet * 1.5 : 0);
       set(n.mud.gain, eq.mud);
       set(n.presence.gain, eq.presence);
       set(n.air.gain, eq.air);
       const on = v?.comp ?? true;
-      set(n.comp.threshold, on ? -22 : 0);
-      set(n.comp.ratio, on ? 3.5 : 1);
+      const hard = (v?.eq ?? "clear") === "announcer";
+      set(n.comp.threshold, on ? (hard ? -26 : -22) : 0);
+      set(n.comp.ratio, on ? (hard ? 4.5 : 3.5) : 1);
       set(n.fader.gain, stripGain(s, { voice: sp }));
       set(n.pan.pan, v?.pan ?? 0);
     }
@@ -391,14 +458,17 @@ export function buildGraph(
       src.start(when + Math.max(0, s0 - offset), Math.max(0, offset - s0) * rate);
       sources.push(src);
     });
-    prep.effects.forEach((fx, i) => {
-      if (!fx || i >= prep.starts.length) return;
+    prep.starts.forEach((_, i) => {
+      const chosen = current.lineSfx[String(i)];
+      const builtin = chosen && chosen !== "none" ? prep.builtinSfx[chosen] : undefined;
+      const fx = builtin?.buffer ?? prep.effects[i];
+      if (!fx) return;
       const s0 = Math.max(0, prep.starts[i] - 0.3);
       if (s0 + fx.duration <= offset) return;
       const src = ctx.createBufferSource();
       src.buffer = fx;
       const g = ctx.createGain();
-      g.gain.value = prep.fxGain[i];
+      g.gain.value = builtin ? builtin.gain : prep.fxGain[i];
       src.connect(g).connect(sfxFader);
       src.start(when + Math.max(0, s0 - offset), Math.max(0, offset - s0));
       sources.push(src);
@@ -456,11 +526,25 @@ export async function renderMix(
     }
     return { buffer: out, lufs: settings.master.loudness, rawLufs, peakDb: Math.min(CEILING_DB, 20 * Math.log10(Math.max(peak * gain, 1e-6))) };
   }
-  for (let c = 0; c < out.numberOfChannels; c++) {
-    const d = out.getChannelData(c);
-    for (let i = 0; i < d.length; i++) d[i] *= gain;
-  }
+  const scale = (k: number) => {
+    for (let c = 0; c < out.numberOfChannels; c++) {
+      const d = out.getChannelData(c);
+      for (let i = 0; i < d.length; i++) d[i] *= k;
+    }
+  };
+  scale(gain);
   limit(out, db(CEILING_DB));
+  // Limiting peaks lowers loudness a little; top up and limit again until the target is reached
+  // (louder phone targets need this most). At most 3 rounds, never more than +6 dB in total.
+  let added = 0;
+  for (let round = 0; round < 3; round++) {
+    const short = settings.master.loudness - (await measureLufs(out));
+    if (short < 0.3 || added >= 6) break;
+    const step = Math.min(short, 6 - added);
+    added += step;
+    scale(db(step));
+    limit(out, db(CEILING_DB));
+  }
   let peak = 0;
   for (let c = 0; c < out.numberOfChannels; c++) {
     const d = out.getChannelData(c);

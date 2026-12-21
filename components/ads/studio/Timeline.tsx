@@ -17,6 +17,7 @@ export function fmt(t: number) {
 // 60-second ruler, a lane of clips per voice, the music lane with its ducking curve, effects, and the playhead.
 export function Timeline({
   prep,
+  lineSfx,
   speakers,
   duckDb,
   position,
@@ -25,6 +26,7 @@ export function Timeline({
   onPickLine,
 }: {
   prep: Prep | null;
+  lineSfx: Record<string, string>;
   speakers: string[];
   duckDb: number;
   position: number;
@@ -128,8 +130,8 @@ export function Timeline({
         <text x={3} y={musicTop + 9} fontSize={8} fill="#cbd5e1">MUSIC · ducks {duckDb} dB under the voice</text>
         {/* effects */}
         <text x={3} y={sfxTop + 9} fontSize={8} fill="#cbd5e1">SFX</text>
-        {prep?.effects.map((fx, i) =>
-          fx ? (
+        {prep?.starts.map((_, i) =>
+          prep.effects[i] || (lineSfx[String(i)] && lineSfx[String(i)] !== "none") ? (
             <path key={i} d={`M${x(Math.max(0, prep.starts[i] - 0.3))},${sfxTop + 2} l5,5 l-5,5 l-5,-5 Z`} fill="#f472b6" />
           ) : null,
         )}

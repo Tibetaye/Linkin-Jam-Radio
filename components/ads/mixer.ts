@@ -21,13 +21,9 @@ export const RATE = 48000;
 export const LIMIT = 60;
 const TARGET_TOTAL = 59.5; // aim just under the minute
 const MAX_SPEEDUP = 1.08; // beyond this the voices start to sound unnatural
-export const CEILING_DB = -1; // peak ceiling
+export const CEILING_DB = -1.3; // peak ceiling (a little under -1 dBFS so MP3 decoding stays under -1)
 
-export type LoudnessTarget = -23 | -16;
-export const LOUDNESS_LABEL: Record<LoudnessTarget, string> = {
-  [-23]: "Radio station (EBU R128, −23 LUFS)",
-  [-16]: "Phone, WhatsApp and online (−16 LUFS)",
-};
+export type LoudnessTarget = -23 | -16 | -14;
 
 export const db = (x: number) => Math.pow(10, x / 20);
 
