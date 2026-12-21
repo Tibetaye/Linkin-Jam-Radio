@@ -615,6 +615,16 @@ export function Studio({
         </section>
       </div>
 
+      <section className="rounded-lg border border-slate-800 bg-slate-900/60 p-3">
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-slate-200">Timeline</h3>
+          <p className="text-xs tabular-nums text-slate-400" data-testid="readout">
+            Length {total.toFixed(1)} s · {analysis ? `${analysis.lufs.toFixed(1)} LUFS · peak ${analysis.peakDb.toFixed(1)} dB` : "measuring…"}
+          </p>
+        </div>
+        <Timeline prep={prep} speakers={speakers} duckDb={settings.music.duckDb} position={position} line={line} onSeek={seek} onPickLine={(i) => phase === "idle" && setLine(i)} />
+        <p className="mt-1 text-[11px] text-slate-500">Click the timeline to jump there. Click a clip to open its line in the voice booth. Dashed clips are not recorded yet.</p>
+      </section>
       <DirectorPanel
         notes={notes}
         keys={takeKeys}
@@ -627,17 +637,6 @@ export function Studio({
           document.querySelector("[data-testid=booth]")?.scrollIntoView({ behavior: "smooth", block: "start" });
         }}
       />
-
-      <section className="rounded-lg border border-slate-800 bg-slate-900/60 p-3">
-        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-sm font-semibold text-slate-200">Timeline</h3>
-          <p className="text-xs tabular-nums text-slate-400" data-testid="readout">
-            Length {total.toFixed(1)} s · {analysis ? `${analysis.lufs.toFixed(1)} LUFS · peak ${analysis.peakDb.toFixed(1)} dB` : "measuring…"}
-          </p>
-        </div>
-        <Timeline prep={prep} speakers={speakers} duckDb={settings.music.duckDb} position={position} line={line} onSeek={seek} onPickLine={(i) => phase === "idle" && setLine(i)} />
-        <p className="mt-1 text-[11px] text-slate-500">Click the timeline to jump there. Click a clip to open its line in the voice booth. Dashed clips are not recorded yet.</p>
-      </section>
     </div>
   );
 }

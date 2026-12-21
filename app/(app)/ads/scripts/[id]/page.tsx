@@ -61,7 +61,7 @@ export default async function ScriptPage({
       <PageHeader
         title={s.title}
         am={`${s.brief.partner.name} · ${s.brief.title} · option ${s.option}`}
-        action={<div className="no-print flex gap-2"><Link className="btn-ghost" href="/ads">← Ad studio</Link><PrintButton /></div>}
+        action={<div className="no-print flex flex-wrap gap-2"><Link className="btn-ghost" href="/ads">← Ad studio</Link><PrintButton /></div>}
       />
       <div className="flex flex-wrap gap-2">
         <Badge tone="brand">{STYLE_LABEL[s.style] ?? s.style}</Badge>
@@ -69,25 +69,17 @@ export default async function ScriptPage({
         {s.musicMood && <Badge>Music mood: {s.musicMood}</Badge>}
       </div>
       <Notice err={err} msg={msg} />
-      <form action={rewriteFromSaved} className="no-print card flex flex-wrap items-end gap-3 border-l-4 border-brand" data-testid="rewrite">
+      <form action={rewriteFromSaved} className="no-print flex flex-wrap items-center gap-2" data-testid="rewrite">
         <input type="hidden" name="id" value={s.briefId} />
         <input type="hidden" name="fromScript" value={s.id} />
-        <div className="min-w-0 flex-1 basis-64">
-          <p className="text-sm font-semibold">Rewrite the script from the saved documents</p>
-          <p className="text-xs text-slate-500">
-            Uses the partner material already uploaded{s.brief.files.length ? ` (${s.brief.files.map((f) => f.name).join(", ")})` : ""}: nothing to upload again. The new script opens in the studio with the same voices, music and mixer settings.
-          </p>
-          <input name="direction" className="input mt-2" placeholder="Direction for the new version (optional), e.g. funnier, more about the holiday offer" />
-        </div>
-        <label className="block">
-          <span className="label">Style</span>
-          <select name="style" className="input" defaultValue={s.brief.style}>
-            <option value="DRAMA">Drama with characters</option>
-            <option value="NARRATED">Narrated read</option>
-            <option value="EITHER">Let the writer choose</option>
-          </select>
-        </label>
-        <SubmitButton pending="Rewriting… (up to 2 minutes)" disabled={!aiConfigured()}>↻ Rewrite and produce</SubmitButton>
+        <input type="hidden" name="style" value={s.brief.style} />
+        <SubmitButton pending="Rewriting… (up to 2 minutes)" disabled={!aiConfigured()}>↻ Rewrite from saved documents</SubmitButton>
+        <input
+          name="direction"
+          className="input min-w-0 flex-1 basis-56 py-1.5 text-sm"
+          placeholder="Optional direction, e.g. funnier"
+          title={`Uses the material already uploaded${s.brief.files.length ? `: ${s.brief.files.map((f) => f.name).join(", ")}` : ""}. Keeps the voices, music and mixer settings.`}
+        />
       </form>
       {s.status === "CHANGES" && s.feedback && (
         <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700"><b>The partner asked for changes:</b> {s.feedback}</p>
