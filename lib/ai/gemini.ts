@@ -48,7 +48,9 @@ function geminiError(e: unknown): Fail {
     if (e.status === 401 || e.status === 403) return { error: "The Gemini API key is missing or wrong." };
     if (e.status === 429) {
       console.error("Gemini 429:", e.message);
-      const quota = e.message.match(/Quota exceeded for metric: [^,]+, limit: \d+/)?.[0];
+      const quota =
+        e.message.match(/Quota exceeded for metric: [^,]+, limit: \d+/)?.[0] ??
+        e.message.replace(/\s+/g, " ").replace(/https?:\/\/\S+/g, "").slice(0, 220);
       return { error: `The free Gemini limit is used up for now. Wait a minute (or until tomorrow) and try again.${quota ? ` (Google says: ${quota})` : ""}` };
     }
     if (e.status === 503) return { error: "Google's free Gemini service is busy right now. Try again in a few minutes." };

@@ -50,7 +50,7 @@ export async function GET(req: Request) {
   if (geminiConfigured() && new URL(req.url).searchParams.get("probe") === "search") {
     const cached = await db.appSetting.findUnique({ where: { key: "healthSearch" } });
     const c = cached ? (JSON.parse(cached.value) as { at: number; note: string }) : null;
-    if (c && Date.now() - c.at < 120_000) search = c.note;
+    if (c && Date.now() - c.at < 30_000) search = c.note;
     else {
       const r = await geminiResearch("Reply in one sentence.", "What is one news headline from Ethiopia this week? Give the source link.", null);
       search = typeof r === "string" ? "works" : r.error;
