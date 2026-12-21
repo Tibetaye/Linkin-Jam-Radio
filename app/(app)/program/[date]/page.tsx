@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { BREAK_START_MINUTE, POSITIONS, SHOWS, type ShowCode } from "@/lib/shows";
 import { Badge, DualDate, PageHeader } from "@/components/ui";
 import { RewriteButton } from "@/components/program/RewriteButton";
-import { PrintButton } from "../../invoices/[id]/PrintButton";
+import { PrintButton } from "@/components/print/PrintButton";
 import { saveTopic } from "../actions";
 
 export const dynamic = "force-dynamic";

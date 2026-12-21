@@ -9,7 +9,7 @@ import { appUrl } from "@/lib/appUrl";
 import { Studio } from "@/components/ads/studio/Studio";
 import { readMixSettings } from "@/lib/mixSettings";
 import { directorConfigured, type SavedNotes } from "@/lib/ai/director";
-import { PrintButton } from "../../../invoices/[id]/PrintButton";
+import { PrintButton } from "@/components/print/PrintButton";
 import { markApproved, rewriteFromSaved, saveScript, sendForApproval } from "../../actions";
 import { SubmitButton } from "@/components/ads/SubmitButton";
 import { aiConfigured } from "@/lib/ai/scriptWriter";
