@@ -37,6 +37,7 @@ export async function prepareTopics(show: ShowCode): Promise<Result<{ date: stri
       title: t.title,
       brief: t.summary,
       sourceNote: t.sources,
+      region: "region" in t ? (t.region as string) : null,
     })),
   });
   revalidatePath("/program");

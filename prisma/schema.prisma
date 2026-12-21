@@ -312,6 +312,7 @@ model Topic {
   title      String
   brief      String?  // what to cover, from staff or the chosen story
   sourceNote String?
+  region     String?  // ETHIOPIA | AFRICA | WORLD, for the news mix
   script     String?
   facts      Json?
   estMinutes Float?

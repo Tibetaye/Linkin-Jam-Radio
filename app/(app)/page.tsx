@@ -4,6 +4,7 @@ import { addDays, startOfWeek, todayIso } from "@/lib/dates";
 import { formatEtb } from "@/lib/money";
 import { invoiceState } from "@/lib/invoices";
 import { SHOWS, SLOTS_PER_SHOW, type ShowCode } from "@/lib/shows";
+import { HomeCharts } from "@/components/charts/HomeCharts";
 import { Badge, DualDate, Empty, PageHeader, Stat } from "@/components/ui";
 
 export default async function Dashboard() {
@@ -67,12 +68,17 @@ export default async function Dashboard() {
         <Stat label="Messages waiting to send" value={pendingMessages} href="/messages" />
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+      <div className="mt-6">
+        <HomeCharts />
+      </div>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-2 [&>*]:min-w-0">
         <section className="card">
           <h2 className="mb-3 font-semibold">Coming up in the next 7 days</h2>
           {upcoming.length === 0 ? (
             <Empty>No spots booked for the next 7 days.</Empty>
           ) : (
+            <div className="overflow-x-auto">
             <table className="table">
               <thead>
                 <tr><th>Date</th><th>Show</th><th>Break</th><th>Partner</th></tr>
@@ -88,6 +94,7 @@ export default async function Dashboard() {
                 ))}
               </tbody>
             </table>
+            </div>
           )}
         </section>
 
