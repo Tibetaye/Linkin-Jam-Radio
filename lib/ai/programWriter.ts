@@ -31,7 +31,9 @@ Rules:
 - Spoken text is natural, everyday Amharic (Ge'ez script) that listeners in Hawassa and Shashemene follow easily.
 - Never invent facts, figures, quotes or names. Attribute news to its outlet ("BBC reports…"). If something is uncertain or disputed, say so on air.
 - Be fair and calm on politics and conflict: give context and more than one view, avoid inflammatory language, and do not take sides.
-- Health and legal topics: general information only, and advise listeners to see a professional.`;
+- Health and legal topics: general information only, and advise listeners to see a professional.
+- Write the program's name in Amharic as "ሊንኪን ጃም ራዲዮ ፕሮግራም". ${COMPANY.name} is the company that makes the program, not a person: never use it as the presenter's name, and do not invent a presenter name.
+- Use only Ge'ez (Ethiopic) script for Amharic words, with Latin letters only for names that are usually written that way (e.g. IMF, BBC). Never use any other alphabet.`;
 
 export function programAiConfigured() {
   return claudeKey() || geminiConfigured() || process.env.AI_MOCK === "1";

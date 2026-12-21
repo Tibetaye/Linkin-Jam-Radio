@@ -1,14 +1,10 @@
 import { db } from "@/lib/db";
 import { geminiConfigured, geminiStructured } from "@/lib/ai/gemini";
 import { gatherFeeds } from "@/lib/ai/feeds";
-import { findWeeklyTopics, writeSegment } from "@/lib/ai/programWriter";
-import { todayIso } from "@/lib/dates";
-import type { ShowCode } from "@/lib/shows";
 import { azureConfigured, elevenConfigured } from "@/lib/ai/voices";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 300;
 
 // Public status: which services are set up, and whether the Gemini key really answers.
 // The real Gemini check runs at most once every 10 minutes; no keys or data are shown.
@@ -60,38 +56,7 @@ export async function GET(req: Request) {
     }
   }
   const database = process.env.DATABASE_URL_POOLED ? "pooled" : "direct";
-  // Temporary: ?probe=program&show=TUE times finding topics and writing one (cached 10 minutes per show).
-  let program: unknown = null;
-  const q = new URL(req.url).searchParams;
-  const show = q.get("show") as ShowCode | null;
-  if (geminiConfigured() && q.get("probe") === "program" && show && ["SAT", "TUE", "THU"].includes(show)) {
-    const key = `healthProgram${show}`;
-    const cached = await db.appSetting.findUnique({ where: { key } });
-    const c = cached ? (JSON.parse(cached.value) as { at: number; result: unknown }) : null;
-    if (c && Date.now() - c.at < (c.result === "running" ? 330_000 : 60_000)) program = c.result;
-    else {
-      await db.appSetting.upsert({ where: { key }, create: { key, value: JSON.stringify({ at: Date.now(), result: "running" }) }, update: { value: JSON.stringify({ at: Date.now(), result: "running" }) } });
-      const t0 = Date.now();
-      const r = await findWeeklyTopics(show, todayIso());
-      const findSeconds = (Date.now() - t0) / 1000;
-      if ("error" in r) program = { findSeconds, error: r.error };
-      else if (q.get("write") !== "1") program = { findSeconds, titles: r.topics.map((t) => t.title) };
-      else {
-        const t1 = Date.now();
-        const w = await writeSegment({ show, airDate: todayIso(), position: 1, total: r.topics.length, title: r.topics[0].title, brief: r.topics[0].summary, sourceNote: r.topics[0].sources, otherTitles: [] });
-        program = {
-          findSeconds,
-          titles: r.topics.map((t) => t.title),
-          writeSeconds: (Date.now() - t1) / 1000,
-          write: "error" in w ? w.error : { title: w.title_am, minutes: w.estimated_minutes, start: w.script.slice(0, 300) },
-        };
-      }
-      const value = JSON.stringify({ at: Date.now(), result: program });
-      await db.appSetting.upsert({ where: { key }, create: { key, value }, update: { value } });
-    }
-  }
   return Response.json({
-    program,
     database,
     feeds,
     writing: process.env.ANTHROPIC_API_KEY ? "claude" : geminiConfigured() ? "gemini" : "none",
