@@ -28,8 +28,11 @@ export function PrepareButton({ show, label, disabled }: { show: ShowCode; label
       const r = await writeTopicAnalysis(picked.date, i).catch((e) => ({ ok: false as const, error: String(e) }));
       if (!r.ok) failed.push(i);
     }
-    if (failed.length) setError(`Topic ${failed.join(", ")} could not be written. Open the program and press "Write again" on it.`);
-    router.push(`/program/${picked.date}`);
+    const msg = failed.length
+      ? `Topic ${failed.join(", ")} could not be written yet. Press "Write again" on it below.`
+      : `Done: ${picked.count} topics written. The Amharic text of each topic is below.`;
+    setStatus("Opening the program…");
+    router.push(`/program/${picked.date}?msg=${encodeURIComponent(msg)}`);
   }
 
   return (
@@ -38,6 +41,7 @@ export function PrepareButton({ show, label, disabled }: { show: ShowCode; label
         {busy ? "Working…" : label}
       </button>
       {status && <p className="text-sm text-slate-600">{status}</p>}
+      {busy && <p className="text-xs text-slate-500">Keep this page open until it finishes. The text then opens on its own.</p>}
       {error && <p className="text-sm text-red-700">{error}</p>}
     </div>
   );

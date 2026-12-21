@@ -48,8 +48,8 @@ export default async function ProgramPage() {
             <p className="text-sm text-slate-600">{BLURB[c.show]}</p>
             <div className="mt-auto space-y-2">
               {c.topics > 0 && (
-                <Link href={`/program/${c.date}`} className="flex items-center justify-between rounded-lg bg-brand-soft/60 p-2 text-sm hover:underline">
-                  <span>Open this week’s program</span>
+                <Link href={`/program/${c.date}`} className="flex items-center justify-between rounded-lg border-2 border-brand bg-brand-soft p-3 text-sm font-semibold text-brand-dark">
+                  <span>📄 Read the program text</span>
                   <Badge tone={c.written === c.topics ? "green" : "amber"}>{c.written}/{c.topics} written</Badge>
                 </Link>
               )}
