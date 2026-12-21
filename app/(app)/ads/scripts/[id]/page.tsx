@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { Badge, PageHeader } from "@/components/ui";
 import { ttsConfigured } from "@/lib/ai/voices";
+import type { CompanyFactsT } from "@/lib/ai/scriptWriter";
 import { appUrl } from "@/lib/appUrl";
 import { Producer } from "@/components/ads/Producer";
 import { PrintButton } from "../../../invoices/[id]/PrintButton";
@@ -39,6 +40,7 @@ export default async function ScriptPage({
     db.musicTrack.findMany({ select: { id: true, name: true, mood: true }, orderBy: { name: "asc" } }),
   ]);
   const lines = s.lines as Line[];
+  const facts = s.brief.extracted as CompanyFactsT | null;
   const characters = s.characters as Character[];
   const voiceMap = (s.voiceMap ?? {}) as Record<string, string>;
   const speakers = [...new Set(["NARRATOR", ...characters.map((c) => c.name), ...lines.map((l) => l.speaker)])];
@@ -66,6 +68,26 @@ export default async function ScriptPage({
         <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700"><b>The partner asked for changes:</b> {s.feedback}</p>
       )}
       {s.summaryEn && <p className="text-sm text-slate-600">{s.summaryEn}</p>}
+
+      {facts && (
+        <section className="card space-y-2 text-sm">
+          <h2 className="font-semibold">Key facts taken from the partner&apos;s information</h2>
+          <dl className="grid gap-x-6 gap-y-1 sm:grid-cols-[10rem_1fr]">
+            {([
+              ["Business", facts.business_name],
+              ["What they do", facts.what_they_do],
+              ["Products and services", facts.products_services.join(", ")],
+              ["Offer", facts.offer],
+              ["Why choose them", facts.selling_points.join("; ")],
+              ["Contact", facts.contact],
+              ["Slogan", facts.slogan],
+            ] as [string, string][]).filter(([, v]) => v).map(([k, v]) => (
+              <div key={k} className="contents"><dt className="text-slate-500">{k}</dt><dd>{v}</dd></div>
+            ))}
+          </dl>
+          {facts.missing.length > 0 && <p className="text-amber-800">Not in the material: {facts.missing.join("; ")}. Add it under “Edit” or upload more, if it should be in the ad.</p>}
+        </section>
+      )}
 
       <section className="card space-y-4">
         <h2 className="font-semibold">Production script · 1 minute</h2>

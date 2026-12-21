@@ -28,8 +28,25 @@ const Option = z.object({
   english_summary: z.string().describe("Two or three sentences in English explaining the idea, for staff who check the script"),
 });
 
-export const ScriptSet = z.object({ options: z.array(Option).describe("Exactly one script") });
+const CompanyFacts = z.object({
+  business_name: z.string().describe("The business name as it should be said on air"),
+  what_they_do: z.string().describe("One or two sentences in English"),
+  products_services: z.array(z.string()).describe("Main products or services, in English"),
+  offer: z.string().describe("The current offer or news to advertise, exactly as stated in the material, or empty"),
+  selling_points: z.array(z.string()).describe("What makes them worth choosing, only as stated in the material"),
+  contact: z.string().describe("Phone numbers, address, landmark, website or social media, exactly as given"),
+  slogan: z.string().describe("Their slogan if the material has one, or empty"),
+  missing: z.array(z.string()).describe("Important things the material does not say (e.g. no phone number), in English"),
+});
+export type CompanyFactsT = z.infer<typeof CompanyFacts>;
+
+export const ScriptSet = z.object({
+  company: CompanyFacts.describe("Step 1: the key facts extracted from the partner's material and the brief"),
+  options: z.array(Option).describe("Step 2: exactly one script, built only from those facts"),
+});
 export type ScriptOption = z.infer<typeof Option>;
+
+const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 const SYSTEM = `You are the head copywriter of ${COMPANY.name}, a media and promotion company in Hawassa, Ethiopia. You write 60-second Amharic radio advertisements that air during the "${COMPANY.program}" on ${COMPANY.station}.
 
@@ -42,7 +59,7 @@ Rules for every script:
 - DRAMA: a short, lively scene with 2 or 3 named characters in an everyday Ethiopian setting, then a NARRATOR tag line with the business name and contact. NARRATED: one warm, professional announcer voice (speaker NARRATOR only) over music.
 - Put producer cues (music in, sound effects, music out) in the cue field in English, never in the spoken text.
 
-Write ONE complete production script (a single option) that is ready to record: characters with clear voice descriptions, every spoken line, sound effects where they help the scene, and the music mood. Follow the requested style; if the brief says "either", choose the style that suits the business best.`;
+Work in two steps. First, read everything the partner supplied and extract the key facts about the business: name, what they do, products or services, the current offer, selling points, contact details and slogan, and note anything important that is missing. Second, write ONE complete production script (a single option) that is ready to record: characters with clear voice descriptions, every spoken line, sound effects where they help the scene, and the music mood. Follow the requested style; if the brief says "either", choose the style that suits the business best.`;
 
 function briefText(brief: AdBrief, partner: Partner) {
   const rows: [string, string | null | undefined][] = [
@@ -73,13 +90,28 @@ export function aiConfigured() {
 export async function writeScripts(
   brief: AdBrief & { files: BriefFile[] },
   partner: Partner,
-): Promise<{ options: ScriptOption[] } | { error: string }> {
-  if (process.env.AI_MOCK === "1") return { options: mockOptions(brief, partner) };
+): Promise<{ options: ScriptOption[]; company: CompanyFactsT | null } | { error: string }> {
+  if (process.env.AI_MOCK === "1") {
+    return {
+      options: mockOptions(brief, partner),
+      company: {
+        business_name: partner.name, what_they_do: "Test-mode sample. With the Anthropic key set, Claude reads the uploaded documents and fills this in.",
+        products_services: ["Sample product"], offer: brief.message, selling_points: ["Sample selling point"],
+        contact: brief.contactLine ?? "", slogan: "", missing: ["Test mode: nothing was really read"],
+      },
+    };
+  }
 
   const content: Anthropic.Beta.BetaContentBlockParam[] = [];
   for (const f of brief.files) {
     const data = Buffer.from(f.data).toString("base64");
-    if (f.mime === "application/pdf") {
+    if (f.mime === DOCX) {
+      const mammoth = await import("mammoth");
+      const { value } = await mammoth.extractRawText({ buffer: Buffer.from(f.data) });
+      content.push({ type: "text", text: `Document "${f.name}":\n${value.slice(0, 60000)}` });
+    } else if (f.mime === "text/plain") {
+      content.push({ type: "text", text: `Document "${f.name}":\n${Buffer.from(f.data).toString("utf8").slice(0, 60000)}` });
+    } else if (f.mime === "application/pdf") {
       content.push({ type: "document", source: { type: "base64", media_type: "application/pdf", data }, title: f.name });
     } else if (["image/jpeg", "image/png", "image/gif", "image/webp"].includes(f.mime)) {
       content.push({
@@ -90,7 +122,7 @@ export async function writeScripts(
   }
   content.push({
     type: "text",
-    text: `Here is the brief${brief.files.length ? " (the attached files are the partner's own material)" : ""}:\n\n${briefText(brief, partner)}\n\nWrite the production script.`,
+    text: `Here is the brief${brief.files.length ? " (the attached files are the partner's own material)" : ""}:\n\n${briefText(brief, partner)}\n\nExtract the key facts, then write the production script from them.`,
   });
 
   const client = new Anthropic();
@@ -110,7 +142,7 @@ export async function writeScripts(
     if (response.stop_reason === "max_tokens" || !response.parsed_output) {
       return { error: "The scripts came back incomplete. Please try again." };
     }
-    return { options: response.parsed_output.options.slice(0, 1) };
+    return { options: response.parsed_output.options.slice(0, 1), company: response.parsed_output.company };
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError) return { error: "The Anthropic API key is missing or wrong." };
     if (e instanceof Anthropic.RateLimitError) return { error: "Too many requests right now. Wait a minute and try again." };

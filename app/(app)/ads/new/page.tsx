@@ -19,8 +19,8 @@ export default async function NewBriefPage({ searchParams }: { searchParams: Pro
       {!aiConfigured() && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Writing the script needs ANTHROPIC_API_KEY in the hosting settings.</p>}
       <form action={createBrief} className="card space-y-4">
         <label className="block">
-          <span className="label">Partner&apos;s documents: brochure, price list, flyer, photos (PDF or images, 4 MB in total)</span>
-          <input name="files" type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp,image/gif" className="input" />
+          <span className="label">Partner&apos;s detailed information: profile, brochure, price list, flyer or photos (PDF, Word, text or images, 4 MB in total)</span>
+          <input name="files" type="file" multiple accept="application/pdf,.docx,text/plain,image/jpeg,image/png,image/webp,image/gif" className="input" />
         </label>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block">
@@ -58,7 +58,7 @@ export default async function NewBriefPage({ searchParams }: { searchParams: Pro
           </label>
         </div>
         <SubmitButton pending="Reading the material and writing the script… (1–2 minutes)" disabled={!aiConfigured()}>
-          Upload and write the 1-minute script
+          Upload, extract the key facts and write the 1-minute script
         </SubmitButton>
       </form>
     </div>

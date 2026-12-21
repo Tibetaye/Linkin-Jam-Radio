@@ -12,7 +12,19 @@ import { appUrl } from "@/lib/appUrl";
 import { COMPANY } from "@/lib/company";
 
 const MAX_UPLOAD = 4 * 1024 * 1024;
-const OK_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp", "image/gif"];
+const OK_TYPES = [
+  "application/pdf", "image/jpeg", "image/png", "image/webp", "image/gif", "text/plain",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+];
+
+// Phones sometimes send files with no type, so fall back to the file extension.
+function mimeOf(f: File) {
+  if (f.type) return f.type;
+  const ext = f.name.toLowerCase().split(".").pop();
+  return (
+    { pdf: "application/pdf", docx: OK_TYPES[7], txt: "text/plain", jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" } as Record<string, string>
+  )[ext ?? ""] ?? "";
+}
 
 function str(fd: FormData, key: string) {
   const v = String(fd.get(key) ?? "").trim();
@@ -25,7 +37,7 @@ export async function createBrief(fd: FormData) {
   const files = fd.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
   const total = files.reduce((sum, f) => sum + f.size, 0);
   if (total > MAX_UPLOAD) redirect(`/ads/new?err=Files+must+be+4+MB+or+less+in+total`);
-  if (files.some((f) => !OK_TYPES.includes(f.type))) redirect(`/ads/new?err=Upload+PDFs+or+photos+only`);
+  if (files.some((f) => !OK_TYPES.includes(mimeOf(f)))) redirect(`/ads/new?err=Upload+PDF,+Word+(.docx),+text+files+or+photos`);
   let partnerId = String(fd.get("partnerId") ?? "");
   const newName = str(fd, "newPartner");
   if (newName) partnerId = (await db.partner.create({ data: { name: newName } })).id;
@@ -41,7 +53,7 @@ export async function createBrief(fd: FormData) {
       style: str(fd, "style") ?? "DRAMA",
       files: {
         create: await Promise.all(
-          files.map(async (f) => ({ name: f.name, mime: f.type, data: new Uint8Array(await f.arrayBuffer()) })),
+          files.map(async (f) => ({ name: f.name, mime: mimeOf(f), data: new Uint8Array(await f.arrayBuffer()) })),
         ),
       },
     },
@@ -50,6 +62,7 @@ export async function createBrief(fd: FormData) {
   const res = await writeScripts(brief, brief.partner);
   if ("error" in res) redirect(`/ads/${brief.id}?err=${encodeURIComponent(res.error)}`);
   const o = res.options[0];
+  if (res.company) await db.adBrief.update({ where: { id: brief.id }, data: { extracted: res.company as Prisma.InputJsonValue } });
   const script = await db.adScript.create({
     data: {
       briefId: brief.id,
@@ -78,6 +91,7 @@ export async function generateScripts(fd: FormData) {
   const brief = await db.adBrief.findUniqueOrThrow({ where: { id }, include: { files: true, partner: true, scripts: true } });
   const res = await writeScripts(brief, brief.partner);
   if ("error" in res) redirect(`/ads/${id}?err=${encodeURIComponent(res.error)}`);
+  if (res.company) await db.adBrief.update({ where: { id }, data: { extracted: res.company as Prisma.InputJsonValue } });
   const start = brief.scripts.reduce((m, s) => Math.max(m, s.option), 0);
   await db.adScript.createMany({
     data: res.options.map((o, i) => ({
