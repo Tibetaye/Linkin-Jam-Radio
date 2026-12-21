@@ -7,7 +7,23 @@ export const dynamic = "force-dynamic";
 
 // Public status: which services are set up, and whether the Gemini key really answers.
 // The real Gemini check runs at most once every 10 minutes; no keys or data are shown.
+function dbProblem(e: unknown): string {
+  const msg = e instanceof Error ? e.message : String(e);
+  const code = (e as { errorCode?: string; code?: string })?.errorCode ?? (e as { code?: string })?.code;
+  if (/Environment variable not found: (\w+)/.test(msg)) return `missing setting ${msg.match(/Environment variable not found: (\w+)/)![1]}`;
+  if (/must start with the protocol/.test(msg)) return "DATABASE_URL is not a valid database address";
+  if (code === "P1000" || /Authentication failed/i.test(msg)) return "database password rejected (P1000)";
+  if (code === "P1001" || /Can't reach database/i.test(msg)) return "database cannot be reached (P1001)";
+  if (/quota|compute time|exceeded/i.test(msg)) return "database plan limit reached";
+  return code ? `database error ${code}` : `database error (${(e as Error)?.name ?? "unknown"})`;
+}
+
 export async function GET() {
+  try {
+    await db.$queryRaw`SELECT 1`;
+  } catch (e) {
+    return Response.json({ database: "error", problem: dbProblem(e), databaseUrlSet: Boolean(process.env.DATABASE_URL) }, { status: 500 });
+  }
   let geminiWorks: boolean | null = null;
   let geminiNote: string | null = null;
   if (geminiConfigured()) {
