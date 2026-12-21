@@ -50,13 +50,21 @@ export const ScriptSet = z.object({
 });
 export type ScriptOption = z.infer<typeof Option>;
 
+// The whole finished spot, music in and out included, must be 60 seconds or less. Radio Amharic
+// runs at about 2 words a second, so the spoken words must fit in about 50 seconds.
+export const MAX_WORDS = 95;
+
+export function spokenWords(lines: { text: string }[]) {
+  return lines.reduce((n, l) => n + l.text.split(/[\s።፣፤፥፦]+/u).filter(Boolean).length, 0);
+}
+
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 const SYSTEM = `You are the head copywriter of ${COMPANY.name}, a media and promotion company in Hawassa, Ethiopia. You write 60-second Amharic radio advertisements that air during the "${COMPANY.program}" on ${COMPANY.station}.
 
 Rules for every script:
 - Write all spoken lines in natural, everyday Amharic (Ge'ez script) that listeners in Hawassa and Shashemene understand. Avoid stiff, translated-sounding phrasing.
-- The finished spot must be 60 seconds or less including music in and out, so the speech must fit in about 50 to 55 seconds at a natural pace. Be strict: a spot over 60 seconds cannot air.
+- The finished spot must be 60 seconds or less in total, including the music at the start and end. So the spoken words must fit in about 50 seconds: at most ${MAX_WORDS} Amharic words across all lines together. Count them. Be strict: a spot over 60 seconds cannot air.
 - Say the business name at least twice and end with a clear call to action that includes the contact details exactly as given (write phone numbers so they are read digit groups, as an announcer would say them).
 - Use only facts from the brief and attached documents. Never invent prices, discounts, awards, health claims or guarantees. If something is missing, write around it.
 - Respect the words-to-avoid list and the partner's pronunciation notes.
@@ -148,13 +156,45 @@ export async function writeScripts(
     if (response.stop_reason === "max_tokens" || !response.parsed_output) {
       return { error: "The scripts came back incomplete. Please try again." };
     }
-    return { options: response.parsed_output.options.slice(0, 1), company: response.parsed_output.company };
+    const option = await fitToMinute(response.parsed_output.options[0], (o) => shortenWithClaude(client, o));
+    return { options: [option], company: response.parsed_output.company };
   } catch (e) {
     if (e instanceof Anthropic.AuthenticationError) return { error: "The Anthropic API key is missing or wrong." };
     if (e instanceof Anthropic.RateLimitError) return { error: "Too many requests right now. Wait a minute and try again." };
     if (e instanceof Anthropic.APIError) return { error: `Claude API error (${e.status ?? "network"}). Please try again.` };
     throw e;
   }
+}
+
+function shortenAsk(o: ScriptOption) {
+  return `This 60-second radio script has ${spokenWords(o.lines)} spoken Amharic words, which is too long: the finished spot, with music in and out, must be 60 seconds or less. Rewrite it to at most ${MAX_WORDS - 10} spoken words in total. Keep the business name (said at least twice), the offer and the contact details exactly; cut everything else that is not essential. Keep the same characters, style and music mood.\n\n${JSON.stringify(o)}`;
+}
+
+async function shortenWithClaude(client: Anthropic, o: ScriptOption): Promise<ScriptOption | null> {
+  try {
+    const r = await client.beta.messages.parse({
+      model: "claude-opus-5-5",
+      max_tokens: 8000,
+      betas: ["server-side-fallback-2026-07-01"],
+      fallbacks: "default",
+      output_config: { effort: "medium", format: betaZodOutputFormat(Option) },
+      system: SYSTEM,
+      messages: [{ role: "user", content: shortenAsk(o) }],
+    });
+    return r.stop_reason === "refusal" ? null : r.parsed_output ?? null;
+  } catch {
+    return null;
+  }
+}
+
+// Up to two shortening passes when the script is too long for 1 minute; the estimate follows the word count.
+async function fitToMinute(o: ScriptOption, shorten: (o: ScriptOption) => Promise<ScriptOption | null>) {
+  let cur = o;
+  for (let i = 0; i < 2 && spokenWords(cur.lines) > MAX_WORDS; i++) {
+    const shorter = await shorten(cur);
+    if (shorter && spokenWords(shorter.lines) < spokenWords(cur.lines)) cur = shorter;
+  }
+  return { ...cur, estimated_seconds: Math.round(spokenWords(cur.lines) / 2) };
 }
 
 async function docText(f: BriefFile): Promise<string | null> {
@@ -180,7 +220,11 @@ async function writeWithGemini(brief: AdBrief & { files: BriefFile[] }, partner:
   });
   const res = await geminiStructured(ScriptSet, SYSTEM, parts);
   if ("error" in res) return res;
-  return { options: res.options.slice(0, 1), company: res.company };
+  const option = await fitToMinute(res.options[0], async (o) => {
+    const r = await geminiStructured(Option, SYSTEM, [{ text: shortenAsk(o) }]);
+    return "error" in r ? null : r;
+  });
+  return { options: [option], company: res.company };
 }
 
 // Development-only stand-in, used when AI_MOCK=1 so the app can be tried without an API key.

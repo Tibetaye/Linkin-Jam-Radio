@@ -6,10 +6,10 @@ import { produceEffectsAndMusic, productionManifest, produceVoices } from "@/app
 
 const RATE = 44100;
 const LIMIT = 60;
-const MUSIC_FULL = 0.7;
-const MUSIC_UNDER = 0.12; // music level under the voices
+const MUSIC_FULL = 0.9;
+const MUSIC_UNDER = 0.16; // music level under the voices
 const SFX_LEVEL = 0.45;
-const MAX_SPEEDUP = 1.05; // beyond this the voices start to sound unnatural
+const MAX_SPEEDUP = 1.08; // beyond this the voices start to sound unnatural
 
 // One button: make the voices, effects and music, mix them to 60 seconds or less, and save the MP3.
 export function Producer({ scriptId, hasMix }: { scriptId: string; hasMix: boolean }) {
@@ -30,7 +30,7 @@ export function Producer({ scriptId, hasMix }: { scriptId: string; hasMix: boole
       if (!e.ok) throw new Error(e.error);
       setStatus("3 of 4 · Mixing…");
       const m = await productionManifest(scriptId);
-      const { blob, seconds } = await mix(m.lines, m.sfx, m.music);
+      const { blob, seconds } = await mix(m.lines, m.sfx, m.music, m.mood);
       setStatus("4 of 4 · Saving…");
       const res = await fetch(`/api/ads/audio/${scriptId}`, {
         method: "POST",
@@ -58,27 +58,137 @@ export function Producer({ scriptId, hasMix }: { scriptId: string; hasMix: boole
   );
 }
 
-async function mix(lineUrls: string[], sfxUrls: (string | null)[], musicUrl: string | null) {
+// Cut the quiet at the start and end of a line (recordings usually have some), keeping a short breath.
+function trimSilence(ctx: BaseAudioContext, b: AudioBuffer): AudioBuffer {
+  const data = b.getChannelData(0);
+  let peak = 0;
+  for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i]));
+  const threshold = Math.max(0.01, peak * 0.06);
+  const win = Math.floor(b.sampleRate * 0.02);
+  const loud = (i: number) => {
+    let m = 0;
+    for (let j = i; j < Math.min(data.length, i + win); j++) m = Math.max(m, Math.abs(data[j]));
+    return m > threshold;
+  };
+  let start = 0;
+  while (start < data.length && !loud(start)) start += win;
+  let end = data.length - win;
+  while (end > start && !loud(end)) end -= win;
+  const pad = Math.floor(b.sampleRate * 0.08);
+  start = Math.max(0, start - pad);
+  end = Math.min(data.length, end + win + pad);
+  if (end - start < b.sampleRate * 0.2 || (start === 0 && end === data.length)) return b;
+  const out = ctx.createBuffer(b.numberOfChannels, end - start, b.sampleRate);
+  for (let c = 0; c < b.numberOfChannels; c++) out.copyToChannel(b.getChannelData(c).subarray(start, end), c);
+  return out;
+}
+
+// Built-in music bed, used when no music track was made or uploaded, so every ad has music.
+// A warm four-chord loop with a soft beat, made in the browser (free, no licence needed).
+async function builtInMusic(seconds: number, mood: string): Promise<AudioBuffer> {
+  const ctx = new OfflineAudioContext(2, Math.ceil(seconds * RATE), RATE);
+  const bpm = { upbeat: 112, festive: 120, dramatic: 84, calm: 76, traditional: 100, warm: 92 }[mood] ?? 96;
+  const beat = 60 / bpm;
+  const bar = beat * 4;
+  // C – G – Am – F (minor feel for dramatic)
+  const chords = mood === "dramatic" ? [[57, 60, 64], [53, 57, 60], [55, 59, 62], [52, 55, 59]] : [[48, 52, 55], [43, 47, 50], [45, 48, 52], [41, 45, 48]];
+  const hz = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
+  const master = ctx.createGain();
+  master.gain.value = 0.7;
+  const lp = ctx.createBiquadFilter();
+  lp.type = "lowpass";
+  lp.frequency.value = 1800;
+  lp.connect(master).connect(ctx.destination);
+  for (let t = 0, i = 0; t < seconds; t += bar, i++) {
+    const chord = chords[i % chords.length];
+    for (const n of [...chord, chord[0] + 12]) {
+      const o = ctx.createOscillator();
+      o.type = "triangle";
+      o.frequency.value = hz(n + 12);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(0.09, t + 0.25);
+      g.gain.setValueAtTime(0.09, t + bar - 0.3);
+      g.gain.linearRampToValueAtTime(0, t + bar);
+      o.connect(g).connect(lp);
+      o.start(t);
+      o.stop(t + bar + 0.05);
+    }
+    // bass on each beat 1 and 3
+    for (const k of [0, 2]) {
+      const o = ctx.createOscillator();
+      o.type = "sine";
+      o.frequency.value = hz(chord[0] - 12);
+      const g = ctx.createGain();
+      const s0 = t + k * beat;
+      g.gain.setValueAtTime(0.25, s0);
+      g.gain.exponentialRampToValueAtTime(0.001, s0 + beat * 1.8);
+      o.connect(g).connect(master);
+      o.start(s0);
+      o.stop(s0 + beat * 2);
+    }
+  }
+  // soft kick on every beat and a light shaker in between
+  const noise = ctx.createBuffer(1, Math.floor(RATE * 0.05), RATE);
+  const nd = noise.getChannelData(0);
+  for (let i = 0; i < nd.length; i++) nd[i] = (Math.random() * 2 - 1) * (1 - i / nd.length);
+  for (let t = 0; t < seconds; t += beat) {
+    const k = ctx.createOscillator();
+    k.frequency.setValueAtTime(110, t);
+    k.frequency.exponentialRampToValueAtTime(45, t + 0.12);
+    const kg = ctx.createGain();
+    kg.gain.setValueAtTime(0.35, t);
+    kg.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+    k.connect(kg).connect(master);
+    k.start(t);
+    k.stop(t + 0.2);
+    const sh = ctx.createBufferSource();
+    sh.buffer = noise;
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 6000;
+    const sg = ctx.createGain();
+    sg.gain.value = 0.12;
+    sh.connect(hp).connect(sg).connect(master);
+    sh.start(t + beat / 2);
+  }
+  return ctx.startRendering();
+}
+
+async function mix(lineUrls: string[], sfxUrls: (string | null)[], musicUrl: string | null, mood: string) {
   const decoder = new OfflineAudioContext(2, RATE, RATE);
   const load = async (url: string) => {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`Could not load audio (${res.status})`);
     return decoder.decodeAudioData(await res.arrayBuffer());
   };
-  const voices = await Promise.all(lineUrls.map(load));
+  const voices = (await Promise.all(lineUrls.map(load))).map((b) => trimSilence(decoder, b));
   const effects = await Promise.all(sfxUrls.map((u) => (u ? load(u) : Promise.resolve(null))));
-  const music = musicUrl ? await load(musicUrl) : null;
+  const music = musicUrl ? await load(musicUrl) : await builtInMusic(LIMIT, mood);
 
-  // Fit to 60 s: first tighten the pauses and music in/out, then speed the voices up slightly.
+  // Everything (music in, voices, music out) must fit in 60 seconds. Tighten step by step:
+  // shorter pauses, shorter music in/out, then a slightly faster read.
   const speech = voices.reduce((s, b) => s + b.duration, 0);
-  let gap = 0.35, lead = music ? 1.5 : 0.3, tail = music ? 1.5 : 0.3, rate = 1;
-  const len = () => lead + speech / rate + gap * Math.max(0, voices.length - 1) + tail;
-  if (len() > LIMIT) { gap = 0.15; lead = music ? 0.8 : 0.2; tail = music ? 1 : 0.2; }
-  if (len() > LIMIT) rate = Math.min(MAX_SPEEDUP, speech / (LIMIT - 0.2 - lead - tail - gap * Math.max(0, voices.length - 1)));
-  const total = len();
-  if (total > LIMIT) {
-    throw new Error(`The voices run ${(total - LIMIT).toFixed(1)} seconds over 1 minute. Shorten or remove a line in the script, save, and produce again.`);
+  const gaps = Math.max(0, voices.length - 1);
+  const plans = [
+    { gap: 0.35, lead: 1.5, tail: 1.5 },
+    { gap: 0.2, lead: 1.0, tail: 1.2 },
+    { gap: 0.12, lead: 0.6, tail: 0.8 },
+  ];
+  let plan = plans[plans.length - 1];
+  let rate = 1;
+  const len = (p: { gap: number; lead: number; tail: number }, r: number) => p.lead + speech / r + p.gap * gaps + p.tail;
+  const fits = plans.find((p) => len(p, 1) <= LIMIT);
+  if (fits) plan = fits;
+  else rate = Math.min(MAX_SPEEDUP, speech / (LIMIT - 0.05 - plan.lead - plan.tail - plan.gap * gaps));
+  const total = Math.min(LIMIT, len(plan, rate));
+  if (len(plan, rate) > LIMIT + 0.01) {
+    const over = len(plan, rate) - LIMIT;
+    throw new Error(
+      `The voices are ${over.toFixed(1)} seconds too long for a 1-minute spot with music. Shorten the script by about ${Math.ceil(over * 2) + 2} words (or record the lines a little faster), save, and produce again.`,
+    );
   }
+  const { gap, lead, tail } = plan;
 
   const ctx = new OfflineAudioContext(2, Math.ceil(total * RATE), RATE);
   let t = lead;

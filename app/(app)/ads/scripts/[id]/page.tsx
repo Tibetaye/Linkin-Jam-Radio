@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 import { Badge, PageHeader } from "@/components/ui";
 import { azureConfigured, elevenConfigured, recordedHash, ttsConfigured } from "@/lib/ai/voices";
 import { LineRecorder } from "@/components/ads/LineRecorder";
-import type { CompanyFactsT } from "@/lib/ai/scriptWriter";
+import { MAX_WORDS, spokenWords, type CompanyFactsT } from "@/lib/ai/scriptWriter";
 import { appUrl } from "@/lib/appUrl";
 import { Producer } from "@/components/ads/Producer";
 import { PrintButton } from "../../../invoices/[id]/PrintButton";
@@ -98,7 +98,7 @@ export default async function ScriptPage({
             <li><b className="text-ink">NARRATOR</b>: announcer for the closing tag</li>
           </ul>
         )}
-        <p className="text-sm"><b>Music:</b> {s.musicMood ?? "warm"} instrumental bed, full for 1.5 s, under the voices, up again at the end.</p>
+        <p className="text-sm"><b>Music:</b> {s.musicMood ?? "warm"} music, always under the voices: up at the start, soft while people speak, up again at the end. The whole spot is 60 seconds or less.</p>
         <table className="table">
           <thead><tr><th>#</th><th>Voice</th><th>Line (Amharic)</th><th>Sound and notes</th></tr></thead>
           <tbody>
@@ -112,7 +112,16 @@ export default async function ScriptPage({
             ))}
           </tbody>
         </table>
-        <p className="text-xs text-slate-500">About {s.estSeconds} seconds of speech.</p>
+        {(() => {
+          const words = spokenWords(lines);
+          return words > MAX_WORDS ? (
+            <p className="rounded-lg bg-amber-50 p-2 text-sm text-amber-800">
+              {words} spoken words: too long for a 1-minute spot with music. Cut about {words - MAX_WORDS} words under “Edit”.
+            </p>
+          ) : (
+            <p className="text-xs text-slate-500">{words} spoken words (at most {MAX_WORDS}), about {Math.round(words / 2)} seconds of speech plus music: fits in 1 minute.</p>
+          );
+        })()}
       </section>
 
       <section className="no-print card space-y-4">
@@ -124,7 +133,7 @@ export default async function ScriptPage({
             <a className="text-sm text-brand-dark underline" href={`/api/ads/audio/${s.id}`} download={`${s.brief.partner.name} - ${s.title}.mp3`}>Download MP3</a>
           </div>
         ) : (
-          <p className="text-sm text-slate-600">One button records the voices, makes the sound effects and music, mixes everything to 60 seconds or less, and saves an MP3 ready for air.</p>
+          <p className="text-sm text-slate-600">One button makes the voices, adds the music under them, mixes everything to 60 seconds or less in total, and saves an MP3 ready for air.</p>
         )}
         <Producer scriptId={s.id} hasMix={Boolean(s.audio)} />
         <p className="text-xs text-slate-500">

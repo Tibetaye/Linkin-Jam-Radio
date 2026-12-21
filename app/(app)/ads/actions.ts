@@ -398,6 +398,7 @@ export async function productionManifest(scriptId: string) {
         return c ? `/api/ads/clip/${c.id}?v=${v}` : null;
       })();
   return {
+    mood: s.musicMood ?? "warm",
     lines: lines.map((_, i) => `/api/ads/line/${scriptId}/${i}?v=${v}`),
     sfx: lines.map((_, i) => {
       const c = s.clips.find((x) => x.kind === "SFX" && x.lineIndex === i);
