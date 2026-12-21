@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { geminiConfigured, geminiStructured } from "@/lib/ai/gemini";
+import { geminiConfigured, geminiResearch, geminiStructured } from "@/lib/ai/gemini";
 import { azureConfigured, elevenConfigured } from "@/lib/ai/voices";
 import { z } from "zod";
 
@@ -23,7 +23,7 @@ function dbProblem(e: unknown): string {
   return `${code ? `database error ${code}` : "database error"}: ${clean}`;
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     await db.$queryRaw`SELECT 1`;
   } catch (e) {
@@ -45,7 +45,21 @@ export async function GET() {
       await db.appSetting.upsert({ where: { key: "healthGemini" }, create: { key: "healthGemini", value }, update: { value } });
     }
   }
+  // ?probe=search also tries one Google Search request (at most every 2 minutes).
+  let search: string | null = null;
+  if (geminiConfigured() && new URL(req.url).searchParams.get("probe") === "search") {
+    const cached = await db.appSetting.findUnique({ where: { key: "healthSearch" } });
+    const c = cached ? (JSON.parse(cached.value) as { at: number; note: string }) : null;
+    if (c && Date.now() - c.at < 120_000) search = c.note;
+    else {
+      const r = await geminiResearch("Reply in one sentence.", "What is one news headline from Ethiopia this week? Give the source link.", null);
+      search = typeof r === "string" ? "works" : r.error;
+      const value = JSON.stringify({ at: Date.now(), note: search });
+      await db.appSetting.upsert({ where: { key: "healthSearch" }, create: { key: "healthSearch", value }, update: { value } });
+    }
+  }
   return Response.json({
+    search,
     writing: process.env.ANTHROPIC_API_KEY ? "claude" : geminiConfigured() ? "gemini" : "none",
     geminiWorks,
     geminiNote,

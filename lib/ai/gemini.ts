@@ -18,9 +18,9 @@ async function withModels<T>(run: (model: string) => Promise<T>): Promise<T> {
       } catch (e) {
         last = e;
         const status = e instanceof ApiError ? e.status : 0;
-        if (status === 404) break; // model not offered: try the next one
-        if (status !== 503 && status !== 500 && status !== 429) throw e;
-        if (status === 429) break;
+        // 404: model not offered; 429: that model's free quota is used up. Either way try the next model.
+        if (status === 404 || status === 429) break;
+        if (status !== 503 && status !== 500) throw e;
         await new Promise((r) => setTimeout(r, 1500));
       }
     }
@@ -46,7 +46,11 @@ function geminiError(e: unknown): Fail {
   if (e instanceof ApiError) {
     if (e.status === 400 && /api key/i.test(e.message)) return { error: "The Gemini API key is wrong." };
     if (e.status === 401 || e.status === 403) return { error: "The Gemini API key is missing or wrong." };
-    if (e.status === 429) return { error: "The free Gemini limit is used up for now. Wait a minute (or until tomorrow) and try again." };
+    if (e.status === 429) {
+      console.error("Gemini 429:", e.message);
+      const quota = e.message.match(/Quota exceeded for metric: [^,]+, limit: \d+/)?.[0];
+      return { error: `The free Gemini limit is used up for now. Wait a minute (or until tomorrow) and try again.${quota ? ` (Google says: ${quota})` : ""}` };
+    }
     if (e.status === 503) return { error: "Google's free Gemini service is busy right now. Try again in a few minutes." };
     return { error: `Gemini error (${e.status}). Please try again.` };
   }
