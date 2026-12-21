@@ -15,7 +15,12 @@ function dbProblem(e: unknown): string {
   if (code === "P1000" || /Authentication failed/i.test(msg)) return "database password rejected (P1000)";
   if (code === "P1001" || /Can't reach database/i.test(msg)) return "database cannot be reached (P1001)";
   if (/quota|compute time|exceeded/i.test(msg)) return "database plan limit reached";
-  return code ? `database error ${code}` : `database error (${(e as Error)?.name ?? "unknown"})`;
+  const clean = msg
+    .replace(/\w+:\/\/\S+/g, "[address]")
+    .replace(/`[^`]*`/g, "[…]")
+    .replace(/\s+/g, " ")
+    .slice(-300);
+  return `${code ? `database error ${code}` : "database error"}: ${clean}`;
 }
 
 export async function GET() {
