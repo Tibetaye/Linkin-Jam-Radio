@@ -13,7 +13,7 @@ export async function GET() {
   if (geminiConfigured()) {
     const cached = await db.appSetting.findUnique({ where: { key: "healthGemini" } });
     const c = cached ? (JSON.parse(cached.value) as { at: number; ok: boolean; note: string | null }) : null;
-    if (c && Date.now() - c.at < 10 * 60_000) {
+    if (c && Date.now() - c.at < (c.ok ? 10 * 60_000 : 60_000)) {
       geminiWorks = c.ok;
       geminiNote = c.note;
     } else {

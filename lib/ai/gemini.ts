@@ -5,7 +5,28 @@ import { z } from "zod";
 // Google Gemini, used when no Anthropic key is set. The free tier (a key from aistudio.google.com,
 // no card needed) is enough for a few programs and scripts a week. Note: on the free tier Google may
 // use prompts to improve its products, so nothing confidential should go into a brief.
-const MODEL = () => process.env.GEMINI_MODEL || "gemini-flash-latest";
+// Tried in order: Google sometimes answers 503 ("busy") on one model while another works.
+const MODELS = () => [process.env.GEMINI_MODEL || "gemini-flash-latest", "gemini-2.5-flash", "gemini-flash-lite-latest"];
+
+// Runs a request, retrying once on a busy answer and then trying the next model.
+async function withModels<T>(run: (model: string) => Promise<T>): Promise<T> {
+  let last: unknown;
+  for (const model of MODELS()) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await run(model);
+      } catch (e) {
+        last = e;
+        const status = e instanceof ApiError ? e.status : 0;
+        if (status === 404) break; // model not offered: try the next one
+        if (status !== 503 && status !== 500 && status !== 429) throw e;
+        if (status === 429) break;
+        await new Promise((r) => setTimeout(r, 1500));
+      }
+    }
+  }
+  throw last;
+}
 
 // Accepts the key under GEMINI_API_KEY, or a close spelling typed in the hosting settings
 // (e.g. "GEMINI_API_Key" or "GEMENI_API_KEY").
@@ -26,6 +47,7 @@ function geminiError(e: unknown): Fail {
     if (e.status === 400 && /api key/i.test(e.message)) return { error: "The Gemini API key is wrong." };
     if (e.status === 401 || e.status === 403) return { error: "The Gemini API key is missing or wrong." };
     if (e.status === 429) return { error: "The free Gemini limit is used up for now. Wait a minute (or until tomorrow) and try again." };
+    if (e.status === 503) return { error: "Google's free Gemini service is busy right now. Try again in a few minutes." };
     return { error: `Gemini error (${e.status}). Please try again.` };
   }
   throw e;
@@ -47,8 +69,8 @@ export async function geminiStructured<T extends z.ZodType>(
   parts: Part[],
 ): Promise<z.infer<T> | Fail> {
   try {
-    const res = await client().models.generateContent({
-      model: MODEL(),
+    const res = await withModels((model) => client().models.generateContent({
+      model,
       contents: [{ role: "user", parts }],
       config: {
         systemInstruction: system,
@@ -56,7 +78,7 @@ export async function geminiStructured<T extends z.ZodType>(
         responseJsonSchema: jsonSchema(schema),
         maxOutputTokens: 32000,
       },
-    });
+    }));
     const text = res.text;
     if (!text) return { error: "Gemini sent back an empty answer. Please try again." };
     const parsed = schema.safeParse(JSON.parse(text));
@@ -72,11 +94,11 @@ export async function geminiStructured<T extends z.ZodType>(
 export async function geminiResearch(system: string, prompt: string, domains: string[] | null): Promise<string | Fail> {
   const restrict = domains ? `\n\nUse only these sources: ${domains.join(", ")}. Give the link for every story.` : "";
   try {
-    const res = await client().models.generateContent({
-      model: MODEL(),
+    const res = await withModels((model) => client().models.generateContent({
+      model,
       contents: prompt + restrict,
       config: { systemInstruction: system, tools: [{ googleSearch: {} }] },
-    });
+    }));
     const text = res.text?.trim();
     const links = (res.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [])
       .map((c) => (c.web?.uri ? `- ${c.web.title ?? "source"}: ${c.web.uri}` : ""))
