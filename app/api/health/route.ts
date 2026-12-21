@@ -75,6 +75,7 @@ export async function GET(req: Request) {
       const r = await findWeeklyTopics(show, todayIso());
       const findSeconds = (Date.now() - t0) / 1000;
       if ("error" in r) program = { findSeconds, error: r.error };
+      else if (q.get("write") !== "1") program = { findSeconds, titles: r.topics.map((t) => t.title) };
       else {
         const t1 = Date.now();
         const w = await writeSegment({ show, airDate: todayIso(), position: 1, total: r.topics.length, title: r.topics[0].title, brief: r.topics[0].summary, sourceNote: r.topics[0].sources, otherTitles: [] });
