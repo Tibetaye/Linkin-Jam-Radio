@@ -6,7 +6,8 @@ import { COMPANY } from "../company";
 import { SHOWS, type ShowCode } from "../shows";
 import { formatGregorian } from "../dates";
 import { formatEthiopian } from "../ethiopian";
-import { geminiConfigured, geminiResearch, geminiStructured } from "./gemini";
+import { geminiConfigured, geminiStructured, geminiText } from "./gemini";
+import { feedsAsText, gatherFeeds, type FeedKind } from "./feeds";
 
 const claudeKey = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 
@@ -53,8 +54,22 @@ function apiError(e: unknown): Fail {
 
 // ---------- 1. Research with web search (returns plain notes with links) ----------
 
-async function research(prompt: string, domains: string[] | null, maxSearches: number): Promise<string | Fail> {
-  if (!claudeKey()) return geminiResearch(HOUSE_RULES, prompt, domains);
+// Free route: instead of web search, read the outlets' own RSS feeds and let Gemini work from those.
+async function feedResearch(prompt: string, kind: FeedKind): Promise<string | Fail> {
+  const { items, outlets } = await gatherFeeds(kind);
+  if (items.length < 5) return { error: "Could not read enough news feeds right now. Please try again in a few minutes." };
+  return geminiText(
+    HOUSE_RULES,
+    `${prompt}
+
+You cannot search the web. Instead, here are ${items.length} articles published in the past week by ${outlets.join(", ")}. Work only from these articles: do not add facts that are not in them, and give each story's outlet and exact link from the list.
+
+${feedsAsText(items)}`,
+  );
+}
+
+async function research(prompt: string, domains: string[] | null, maxSearches: number, kind: FeedKind = "news"): Promise<string | Fail> {
+  if (!claudeKey()) return feedResearch(prompt, kind);
   const client = new Anthropic();
   const messages: Anthropic.Beta.BetaMessageParam[] = [{ role: "user", content: prompt }];
   try {
@@ -137,6 +152,7 @@ Find 12 candidate stories: about 3 Ethiopian, 3 African (outside Ethiopia) and 6
 For each, give the headline, a 3–4 sentence factual summary with dates, the outlet and the article link, and why it matters to listeners in Hawassa and Shashemene.`,
     NEWS_DOMAINS,
     12,
+    "news",
   );
   if (typeof notes !== "string") return notes;
   const res = await structure(StorySet, `Turn these research notes into the list of stories. Keep only facts in the notes; keep the links exactly.\n\n${notes}`, "low");
@@ -179,6 +195,7 @@ ${WEEKLY_SEARCH[show]}
 For each topic give a headline, a factual summary with dates, why it matters to listeners in Hawassa and Shashemene, and the outlets with links.`,
     null,
     14,
+    show === "SAT" ? "news" : show === "TUE" ? "culture" : "knowledge",
   );
   if (typeof notes !== "string") return notes;
   const res = await structure(WeeklySet, `Turn these research notes into the list of 5 or 6 topics, in the order they should air (most important first). Keep only facts in the notes and keep links exactly.\n\n${notes}`, "low");
@@ -204,7 +221,7 @@ Mix Ethiopian and international subjects, and connect to anything happening arou
 ${avoid.length ? `Already covered recently, so avoid: ${avoid.join("; ")}.` : ""}`;
   if (show === "TUE") {
     // Culture news changes week to week, so look it up.
-    const notes = await research(`${ask}\nSearch for this week's entertainment and culture news to ground at least half the ideas, and give a source for each.`, null, 6);
+    const notes = await research(`${ask}\nSearch for this week's entertainment and culture news to ground at least half the ideas, and give a source for each.`, null, 6, "culture");
     if (typeof notes !== "string") return notes;
     const res = await structure(IdeaSet, `Turn these notes into the 8 topic ideas:\n\n${notes}`, "low");
     return "error" in res ? res : { ideas: res.ideas.slice(0, 10) };

@@ -121,3 +121,15 @@ function jsonSchema(schema: z.ZodType) {
   void _drop;
   return rest;
 }
+
+// Plain text answer, no tools (the free plan includes this).
+export async function geminiText(system: string, prompt: string): Promise<string | Fail> {
+  try {
+    const res = await withModels((model) =>
+      client().models.generateContent({ model, contents: prompt, config: { systemInstruction: system, maxOutputTokens: 16000 } }),
+    );
+    return res.text?.trim() || { error: "Gemini sent back an empty answer. Please try again." };
+  } catch (e) {
+    return geminiError(e);
+  }
+}

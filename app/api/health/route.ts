@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
-import { geminiConfigured, geminiResearch, geminiStructured } from "@/lib/ai/gemini";
+import { geminiConfigured, geminiStructured } from "@/lib/ai/gemini";
+import { gatherFeeds } from "@/lib/ai/feeds";
 import { azureConfigured, elevenConfigured } from "@/lib/ai/voices";
 import { z } from "zod";
 
@@ -45,21 +46,17 @@ export async function GET(req: Request) {
       await db.appSetting.upsert({ where: { key: "healthGemini" }, create: { key: "healthGemini", value }, update: { value } });
     }
   }
-  // ?probe=search also tries one Google Search request (at most every 2 minutes).
-  let search: string | null = null;
-  if (geminiConfigured() && new URL(req.url).searchParams.get("probe") === "search") {
-    const cached = await db.appSetting.findUnique({ where: { key: "healthSearch" } });
-    const c = cached ? (JSON.parse(cached.value) as { at: number; note: string }) : null;
-    if (c && Date.now() - c.at < 30_000) search = c.note;
-    else {
-      const r = await geminiResearch("Reply in one sentence.", "What is one news headline from Ethiopia this week? Give the source link.", null);
-      search = typeof r === "string" ? "works" : r.error;
-      const value = JSON.stringify({ at: Date.now(), note: search });
-      await db.appSetting.upsert({ where: { key: "healthSearch" }, create: { key: "healthSearch", value }, update: { value } });
+  // ?probe=feeds lists how many recent stories each news feed gave (no AI call).
+  let feeds: Record<string, number> | null = null;
+  if (new URL(req.url).searchParams.get("probe") === "feeds") {
+    feeds = {};
+    for (const kind of ["news", "culture", "knowledge"] as const) {
+      const { items } = await gatherFeeds(kind, 7, 500);
+      for (const i of items) feeds[`${kind}: ${i.outlet}`] = (feeds[`${kind}: ${i.outlet}`] ?? 0) + 1;
     }
   }
   return Response.json({
-    search,
+    feeds,
     writing: process.env.ANTHROPIC_API_KEY ? "claude" : geminiConfigured() ? "gemini" : "none",
     geminiWorks,
     geminiNote,
