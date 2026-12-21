@@ -17,7 +17,8 @@ async function withModels<T>(run: (model: string) => Promise<T>): Promise<T> {
         return await run(model);
       } catch (e) {
         last = e;
-        const status = e instanceof ApiError ? e.status : 0;
+        if (!(e instanceof ApiError)) break; // timed out or network: try the next model
+        const status = e.status;
         // 404: model not offered; 429: that model's free quota is used up. Either way try the next model.
         if (status === 404 || status === 429) break;
         if (status !== 503 && status !== 500) throw e;
@@ -56,11 +57,13 @@ function geminiError(e: unknown): Fail {
     if (e.status === 503) return { error: "Google's free Gemini service is busy right now. Try again in a few minutes." };
     return { error: `Gemini error (${e.status}). Please try again.` };
   }
-  throw e;
+  console.error("Gemini request failed:", e);
+  return { error: "Gemini took too long to answer. Please try again in a few minutes." };
 }
 
 function client() {
-  return new GoogleGenAI({ apiKey: geminiKey(), apiVersion: "v1beta" });
+  // Give up on a single request after 100 seconds, so one slow answer cannot use up the whole step.
+  return new GoogleGenAI({ apiKey: geminiKey(), apiVersion: "v1beta", httpOptions: { timeout: 100_000 } });
 }
 
 // A file the partner supplied, passed to Gemini as-is (PDF, image) or as text.
