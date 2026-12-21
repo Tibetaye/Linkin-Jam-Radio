@@ -392,13 +392,26 @@ export function buildGraph(
 
 // ---------- offline render (export and loudness analysis) ----------
 
-export async function renderMix(prep: Prep, settings: MixSettings): Promise<{ buffer: AudioBuffer; lufs: number; rawLufs: number; peakDb: number }> {
+export async function renderMix(
+  prep: Prep,
+  settings: MixSettings,
+  opts: { measureOnly?: boolean } = {},
+): Promise<{ buffer: AudioBuffer; lufs: number; rawLufs: number; peakDb: number }> {
   const ctx = new OfflineAudioContext(2, Math.ceil(prep.total * RATE), RATE);
   const g = buildGraph(ctx, prep, settings, { live: false });
   g.start(0, 0);
   const out = await ctx.startRendering();
   const rawLufs = await measureLufs(out);
   const gain = rawLufs > -70 ? db(settings.master.loudness - rawLufs) : 1;
+  if (opts.measureOnly) {
+    // quick readout: the export normalises to the target and limits peaks to -1 dBFS
+    let peak = 0;
+    for (let c = 0; c < out.numberOfChannels; c++) {
+      const d = out.getChannelData(c);
+      for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i]));
+    }
+    return { buffer: out, lufs: settings.master.loudness, rawLufs, peakDb: Math.min(CEILING_DB, 20 * Math.log10(Math.max(peak * gain, 1e-6))) };
+  }
   for (let c = 0; c < out.numberOfChannels; c++) {
     const d = out.getChannelData(c);
     for (let i = 0; i < d.length; i++) d[i] *= gain;

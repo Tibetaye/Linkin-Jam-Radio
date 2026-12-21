@@ -59,32 +59,54 @@ export function trimSilence(ctx: BaseAudioContext, b: AudioBuffer): AudioBuffer 
 }
 
 // Integrated loudness in LUFS (ITU-R BS.1770-4: K-weighting, 400 ms blocks, absolute and relative gates).
+// Computed directly in JavaScript (one pass, no extra audio rendering), so it is quick on phones.
+function kCoefficients(fs: number) {
+  // BS.1770 filters re-derived for the sample rate (equal to the published 48 kHz values at 48 kHz).
+  const G = 3.999843853973347;
+  let f0 = 1681.974450955533, Q = 0.7071752369554196;
+  let K = Math.tan((Math.PI * f0) / fs);
+  const Vh = Math.pow(10, G / 20), Vb = Math.pow(Vh, 0.4996667741545416);
+  let a0 = 1 + K / Q + K * K;
+  const pre = { b: [(Vh + (Vb * K) / Q + K * K) / a0, (2 * (K * K - Vh)) / a0, (Vh - (Vb * K) / Q + K * K) / a0], a: [(2 * (K * K - 1)) / a0, (1 - K / Q + K * K) / a0] };
+  f0 = 38.13547087602444;
+  Q = 0.5003270373238773;
+  K = Math.tan((Math.PI * f0) / fs);
+  a0 = 1 + K / Q + K * K;
+  const rlb = { b: [1, -2, 1], a: [(2 * (K * K - 1)) / a0, (1 - K / Q + K * K) / a0] };
+  return [pre, rlb];
+}
+
 export async function measureLufs(buf: AudioBuffer, from = 0, to = buf.duration): Promise<number> {
-  const len = Math.max(1, Math.ceil((to - from) * buf.sampleRate));
-  const ctx = new OfflineAudioContext(buf.numberOfChannels, len, buf.sampleRate);
-  const src = ctx.createBufferSource();
-  src.buffer = buf;
-  // ITU-R BS.1770 K-weighting: the exact 48 kHz filter coefficients (pre-filter, then RLB high-pass).
-  const pre = ctx.createIIRFilter([1.53512485958697, -2.69169618940638, 1.19839281085285], [1, -1.69065929318241, 0.73248077421585]);
-  const rlb = ctx.createIIRFilter([1, -2, 1], [1, -1.99004745483398, 0.99007225036621]);
-  src.connect(pre).connect(rlb).connect(ctx.destination);
-  src.start(0, from);
-  const k = await ctx.startRendering();
-  const block = Math.floor(0.4 * k.sampleRate);
-  const hop = Math.floor(0.1 * k.sampleRate);
-  const powers: number[] = [];
-  for (let s = 0; s + block <= k.length; s += hop) {
-    let sum = 0;
-    for (let c = 0; c < k.numberOfChannels; c++) {
-      const d = k.getChannelData(c);
-      let p = 0;
-      for (let i = s; i < s + block; i++) p += d[i] * d[i];
-      sum += p / block;
+  const fs = buf.sampleRate;
+  const s0 = Math.max(0, Math.floor(from * fs));
+  const s1 = Math.min(buf.length, Math.ceil(to * fs));
+  const n = s1 - s0;
+  if (n <= 0) return -70;
+  const [pre, rlb] = kCoefficients(fs);
+  const sq = new Float32Array(n); // K-weighted power, summed over channels
+  for (let c = 0; c < buf.numberOfChannels; c++) {
+    const d = buf.getChannelData(c);
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0, z1 = 0, z2 = 0;
+    for (let i = 0; i < n; i++) {
+      const x = d[s0 + i];
+      const y = pre.b[0] * x + pre.b[1] * x1 + pre.b[2] * x2 - pre.a[0] * y1 - pre.a[1] * y2;
+      x2 = x1; x1 = x; 
+      const z = y - 2 * y1 + y2 - rlb.a[0] * z1 - rlb.a[1] * z2;
+      y2 = y1; y1 = y;
+      z2 = z1; z1 = z;
+      sq[i] += z * z;
     }
-    powers.push(sum);
   }
+  const block = Math.floor(0.4 * fs);
+  const hop = Math.floor(0.1 * fs);
+  // prefix sums for the 400 ms blocks
+  const pref = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) pref[i + 1] = pref[i] + sq[i];
+  const powers: number[] = [];
+  for (let s = 0; s + block <= n; s += hop) powers.push((pref[s + block] - pref[s]) / block);
+  if (!powers.length && n > 0) powers.push(pref[n] / n);
   const lufs = (p: number) => -0.691 + 10 * Math.log10(p);
-  const abs = powers.filter((p) => lufs(p) > -70);
+  const abs = powers.filter((p) => p > 0 && lufs(p) > -70);
   if (!abs.length) return -70;
   const mean = (a: number[]) => a.reduce((x, y) => x + y, 0) / a.length;
   const rel = lufs(mean(abs)) - 10;
@@ -92,26 +114,34 @@ export async function measureLufs(buf: AudioBuffer, from = 0, to = buf.duration)
   return lufs(mean(gated.length ? gated : abs));
 }
 
-// Look-ahead peak limiter: smooth gain reduction so no sample exceeds the ceiling.
+// Look-ahead peak limiter: smooth gain reduction so no sample exceeds the ceiling (one pass, quick on phones).
 export function limit(buf: AudioBuffer, ceiling: number) {
   const n = buf.length;
   const chans = Array.from({ length: buf.numberOfChannels }, (_, c) => buf.getChannelData(c));
   const need = new Float32Array(n);
+  let any = false;
   for (let i = 0; i < n; i++) {
     let m = 0;
     for (const d of chans) m = Math.max(m, Math.abs(d[i]));
     need[i] = m > ceiling ? ceiling / m : 1;
+    if (need[i] < 1) any = true;
   }
+  if (!any) return;
   const look = Math.floor(buf.sampleRate * 0.005);
   const release = Math.exp(-1 / (buf.sampleRate * 0.08));
-  // minimum over the look-ahead window, then attack instantly / release smoothly
+  // minimum of need[i .. i+look) with a monotonic queue
   const gain = new Float32Array(n);
-  let g = 1;
-  for (let i = n - 1; i >= 0; i--) {
-    let m = need[i];
-    for (let j = i; j < Math.min(n, i + look); j++) if (need[j] < m) m = need[j];
-    gain[i] = m;
+  const q = new Int32Array(n);
+  let head = 0, tail = 0;
+  for (let j = n - 1, i = n - 1; i >= 0; i--) {
+    for (; j >= i; j--) {
+      while (tail > head && need[q[tail - 1]] >= need[j]) tail--;
+      q[tail++] = j;
+    }
+    while (q[head] >= i + look) head++;
+    gain[i] = need[q[head]];
   }
+  let g = 1;
   for (let i = 0; i < n; i++) {
     g = gain[i] < g ? gain[i] : gain[i] - (gain[i] - g) * release;
     for (const d of chans) d[i] *= g;
@@ -235,7 +265,27 @@ export function overBy(lineSeconds: number[]) {
 
 // ---------- the mix: see engine.ts ----------
 
-export async function encodeMp3(buf: AudioBuffer): Promise<Blob> {
+// 48 kHz stereo MP3 at 192 kbps. Runs in a background worker (with progress); falls back to the page if workers are unavailable.
+export async function encodeMp3(buf: AudioBuffer, onProgress?: (f: number) => void): Promise<Blob> {
+  const left = buf.getChannelData(0).slice();
+  const right = (buf.numberOfChannels > 1 ? buf.getChannelData(1) : buf.getChannelData(0)).slice();
+  try {
+    const worker = new Worker(new URL("./mp3.worker.ts", import.meta.url), { type: "module" });
+    const parts = await new Promise<Uint8Array[]>((resolve, reject) => {
+      worker.onmessage = (e: MessageEvent<{ progress?: number; done?: Uint8Array[] }>) => {
+        if (e.data.done) resolve(e.data.done);
+        else if (e.data.progress !== undefined) onProgress?.(e.data.progress);
+      };
+      worker.onerror = (e) => reject(e);
+      worker.postMessage({ left, right, rate: buf.sampleRate, kbps: 192 }, [left.buffer, right.buffer]);
+    }).finally(() => worker.terminate());
+    return new Blob(parts as BlobPart[], { type: "audio/mpeg" });
+  } catch {
+    return encodeMp3Here(buf, onProgress);
+  }
+}
+
+async function encodeMp3Here(buf: AudioBuffer, onProgress?: (f: number) => void): Promise<Blob> {
   const { Mp3Encoder } = await import("@breezystack/lamejs");
   const left = buf.getChannelData(0);
   const right = buf.numberOfChannels > 1 ? buf.getChannelData(1) : left;
@@ -248,9 +298,12 @@ export async function encodeMp3(buf: AudioBuffer): Promise<Blob> {
   const r = toInt(right);
   const enc = new Mp3Encoder(2, buf.sampleRate, 192);
   const parts: BlobPart[] = [];
-  for (let i = 0; i < l.length; i += 1152) {
-    const chunk = enc.encodeBuffer(l.subarray(i, i + 1152), r.subarray(i, i + 1152));
+  const step = 1152 * 40;
+  for (let i = 0; i < l.length; i += step) {
+    const chunk = enc.encodeBuffer(l.subarray(i, i + step), r.subarray(i, i + step));
     if (chunk.length) parts.push(new Uint8Array(chunk));
+    onProgress?.(Math.min(1, (i + step) / l.length));
+    await new Promise((res) => setTimeout(res, 0)); // let the page update
   }
   const end = enc.flush();
   if (end.length) parts.push(new Uint8Array(end));

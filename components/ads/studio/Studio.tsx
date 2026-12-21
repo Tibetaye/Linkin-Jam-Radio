@@ -109,16 +109,22 @@ export function Studio({
   const decode = useCallback(async (key: string, url: string) => {
     const hit = buffers.current.get(key);
     if (hit) return hit;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Could not load audio (${res.status})`);
-    const b = await new OfflineAudioContext(2, RATE, RATE).decodeAudioData(await res.arrayBuffer());
+    const what = key.startsWith("line:") ? `line ${Number(key.split(":")[1]) + 1}` : key.startsWith("music") ? "the music" : "a sound effect";
+    const timeout = <T,>(p: Promise<T>, ms: number) =>
+      Promise.race([p, new Promise<T>((_, rej) => setTimeout(() => rej(new Error(`Loading ${what} is taking too long. Check the connection and reload the page.`)), ms))]);
+    const res = await timeout(fetch(url), 45_000);
+    if (!res.ok) throw new Error(`Could not load ${what} (${res.status})`);
+    const bytes = await timeout(res.arrayBuffer(), 45_000);
+    const b = await timeout(new OfflineAudioContext(2, RATE, RATE).decodeAudioData(bytes), 20_000).catch((e) => {
+      throw e instanceof Error && e.message.startsWith("Loading") ? e : new Error(`This phone could not play the recording of ${what}. Record it again here.`);
+    });
     buffers.current.set(key, b);
     return b;
   }, []);
 
   const analyse = useCallback(async (p: Prep, s: MixSettings) => {
     try {
-      const r = await renderMix(p, s);
+      const r = await renderMix(p, s, { measureOnly: true });
       setAnalysis({ lufs: r.lufs, peakDb: r.peakDb, rawLufs: r.rawLufs });
     } catch {
       /* the readout is optional */
@@ -128,8 +134,16 @@ export function Studio({
   const rebuild = useCallback(async (): Promise<Prep> => {
     const m: Manifest = await productionManifest(scriptId);
     setHas(m.has);
+    let done = 0;
+    const want = m.has.filter(Boolean).length;
     const voices = await Promise.all(
-      m.lines.map((url, i) => (m.has[i] ? decode(`line:${i}:${lineVersion.current[i]}`, url) : Promise.resolve(null))),
+      m.lines.map(async (url, i) => {
+        if (!m.has[i]) return null;
+        const b = await decode(`line:${i}:${lineVersion.current[i]}`, url);
+        done++;
+        if (!prepRef.current) setStatus(`Loading the recordings: ${done} of ${want}…`);
+        return b;
+      }),
     );
     const effects = await Promise.all(m.sfx.map((u, i) => (u ? decode(`sfx:${i}:${u.split("?")[0]}`, u) : Promise.resolve(null))));
     let musicBuf: AudioBuffer | null = null;
@@ -138,6 +152,7 @@ export function Studio({
       musicBuf = buffers.current.get(`builtin:${m.mood}`) ?? (await builtInMusic(61, m.mood));
       buffers.current.set(`builtin:${m.mood}`, musicBuf);
     }
+    if (!prepRef.current) setStatus("Levelling the voices and placing them in the minute…");
     const p = await prepareMix({
       voices,
       estSeconds: lines.map((l) => syllables(l.text) / SYLLABLES_PER_SECOND),
@@ -155,9 +170,11 @@ export function Studio({
     let alive = true;
     (async () => {
       try {
-        setTakes(await listTakes(scriptId));
-        if (!eleven) await produceEffectsAndMusic(scriptId); // picks one of your tracks by mood (free)
+        const takesP = listTakes(scriptId).then((t) => alive && setTakes(t));
+        // picks one of your tracks by mood (free); only needed while no track is chosen
+        if (!eleven && musicChoice === "auto") await produceEffectsAndMusic(scriptId);
         const p = await rebuild();
+        await takesP;
         if (!alive) return;
         setStatus(null);
         await analyse(p, settingsRef.current);
@@ -490,17 +507,24 @@ export function Studio({
         saveTimer.current = null;
         await saveMixSettings(scriptId, settingsRef.current);
       }
-      setStatus("Rendering the mix: EQ, compression, ducking, loudness, limiter…");
+      setStatus("Step 1 of 3 · Rendering the mix: EQ, compression, ducking, loudness, limiter…");
+      await new Promise((r) => setTimeout(r, 30));
+      const t0 = performance.now();
       const r = await renderMix(p, settingsRef.current);
+      const t1 = performance.now();
       setAnalysis({ lufs: r.lufs, peakDb: r.peakDb, rawLufs: r.rawLufs });
-      setStatus("Saving the MP3…");
-      const blob = await encodeMp3(r.buffer);
+      setStatus("Step 2 of 3 · Making the MP3…");
+      await new Promise((r) => setTimeout(r, 30));
+      const blob = await encodeMp3(r.buffer, (f) => setStatus(`Step 2 of 3 · Making the MP3: ${Math.round(f * 100)}%`));
+      const t2 = performance.now();
+      setStatus("Step 3 of 3 · Saving…");
       const res = await fetch(`/api/ads/audio/${scriptId}`, {
         method: "POST",
         headers: { "Content-Type": "audio/mpeg", "x-duration-ms": String(Math.round(p.total * 1000)) },
         body: blob,
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error ?? `Saving failed (${res.status})`);
+      console.info(`studio export: render ${Math.round(t1 - t0)} ms, mp3 ${Math.round(t2 - t1)} ms, upload ${Math.round(performance.now() - t2)} ms`);
       setStatus(`Exported: ${p.total.toFixed(1)} seconds, ${r.lufs.toFixed(1)} LUFS, peak ${r.peakDb.toFixed(1)} dB. Ready for air.`);
       setDirty(false);
       router.refresh();
