@@ -1,6 +1,6 @@
 import { db } from "./db";
 import { addDays, todayIso, formatGregorian } from "./dates";
-import { vatOf } from "./money";
+import { VAT_RATE, vatOf } from "./money";
 import { SHOWS, type ShowCode } from "./shows";
 import { PRICING_LABELS } from "./contracts";
 
@@ -61,8 +61,31 @@ export async function generateInvoice(contractId: string, periodStart: string, p
     });
   }
 
-  const subtotal = lines.reduce((s, l) => s + l.amount, 0);
-  const vat = vatOf(subtotal);
+  // Ad production is charged once, on the contract's first invoice.
+  if (contract.productionFee > 0 && (await db.invoice.count({ where: { contractId } })) === 0) {
+    lines.push({
+      description: "Ad production (script, voices, music and mixing of the 60-second spot)",
+      quantity: 1,
+      unitPrice: contract.productionFee,
+      amount: contract.productionFee,
+    });
+  }
+
+  let subtotal = lines.reduce((s, l) => s + l.amount, 0);
+  let vat = vatOf(subtotal);
+  if (contract.pricesIncludeVat) {
+    // Prices were quoted with VAT included: split out the VAT so the invoice total equals the quoted price.
+    const gross = subtotal;
+    subtotal = Math.round(gross / (1 + VAT_RATE));
+    vat = gross - subtotal;
+    let left = subtotal;
+    lines.forEach((l, i) => {
+      const net = i === lines.length - 1 ? left : Math.round(l.amount / (1 + VAT_RATE));
+      left -= net;
+      l.amount = net;
+      l.unitPrice = l.quantity ? Math.round(net / l.quantity) : net;
+    });
+  }
   const issueDate = todayIso();
   const invoice = await db.$transaction(async (tx) => {
     const number = await nextInvoiceNumber(issueDate.slice(0, 4));

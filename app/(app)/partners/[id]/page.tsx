@@ -43,7 +43,12 @@ export default async function PartnerPage({
       <PageHeader
         title={p.name}
         am={p.nameAm ?? undefined}
-        action={<Link className="btn" href={`/contracts/new?partner=${p.id}`}>+ New contract</Link>}
+        action={
+          <div className="flex flex-wrap gap-2">
+            <Link className="btn" href={`/contracts/new?partner=${p.id}`}>+ New contract</Link>
+            <Link className="btn-ghost" href={`/letters/new?partner=${p.id}`}>+ Letter</Link>
+          </div>
+        }
       />
       {saved && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">Saved.</p>}
 

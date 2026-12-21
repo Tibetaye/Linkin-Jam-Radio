@@ -42,7 +42,12 @@ export default async function ContractPage({
       <PageHeader
         title={c.title}
         am={c.partner.name}
-        action={<Link className="btn-ghost" href={`/partners/${c.partnerId}`}>← {c.partner.name}</Link>}
+        action={
+          <div className="flex flex-wrap gap-2">
+            <Link className="btn" href={`/contracts/${c.id}/document`}>Contract on letterhead (print or PDF)</Link>
+            <Link className="btn-ghost" href={`/partners/${c.partnerId}`}>← {c.partner.name}</Link>
+          </div>
+        }
       />
       {msg && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{msg}</p>}
       {err && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{err}</p>}

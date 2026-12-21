@@ -15,6 +15,8 @@ const NAV = [
   { href: "/contracts", label: "Contracts", am: "ውሎች" },
   { href: "/invoices", label: "Invoices", am: "ደረሰኞች" },
   { href: "/messages", label: "Messages", am: "መልዕክቶች" },
+  { href: "/letters", label: "Letters", am: "ደብዳቤዎች" },
+  { href: "/packages", label: "Sponsorship packages", am: "የስፖንሰርሺፕ ጥቅሎች" },
   { href: "/staff", label: "Staff", am: "ሰራተኞች" },
 ];
 

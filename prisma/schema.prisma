@@ -75,6 +75,9 @@ model Contract {
   packagePrice     Int      @default(0)
   monthlyFee       Int      @default(0)
   paymentTermsDays Int      @default(15)
+  productionFee    Int      @default(0) // ad production charge, added to the first invoice
+  pricesIncludeVat Boolean  @default(false) // the sponsorship packages are quoted with VAT included
+  sponsorPackage   String?  // 3M | 6M | 1Y when made from a sponsorship package
   notes            String?
   createdAt        DateTime @default(now())
   bookings         Booking[]
@@ -345,4 +348,17 @@ model PartnerUser {
   active             Boolean   @default(true)
   createdAt          DateTime  @default(now())
   lastLoginAt        DateTime?
+}
+
+// A letter written on the company letterhead (any correspondence).
+model Letter {
+  id        String   @id @default(cuid())
+  to        String   // recipient, one line per row
+  date      String   // YYYY-MM-DD
+  subject   String
+  body      String
+  closing   String   @default("ከአክብሮት ጋር")
+  signer    String   @default("Linkin’ Jam Radio Program")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }

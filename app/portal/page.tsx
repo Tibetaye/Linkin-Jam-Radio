@@ -173,7 +173,7 @@ export default async function PortalHome({ searchParams }: { searchParams: Promi
           <div className="overflow-x-auto">
             <table className="table">
               <thead>
-                <tr><th>Contract</th><th>Dates</th><th>Pricing (before VAT)</th><th>Spots</th><th>Status</th></tr>
+                <tr><th>Contract</th><th>Dates</th><th>Pricing</th><th>Spots</th><th>Status</th></tr>
               </thead>
               <tbody>
                 {contracts.map((c) => {
@@ -181,7 +181,7 @@ export default async function PortalHome({ searchParams }: { searchParams: Promi
                   const bal = packageBalance(c, c.bookings);
                   return (
                     <tr key={c.id}>
-                      <td className="font-medium">{c.title}</td>
+                      <td><Link className="font-medium hover:underline" href={`/portal/contracts/${c.id}`}>{c.title}</Link></td>
                       <td className="text-xs">{c.startDate} → {c.endDate}</td>
                       <td>
                         {PRICING_LABELS[c.pricingModel]}

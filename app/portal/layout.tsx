@@ -15,6 +15,7 @@ const NAV = [
   { href: "/portal#invoices", label: "Invoices", am: "ደረሰኞች" },
   { href: "/portal#updates", label: "Updates", am: "መልዕክቶች" },
   { href: "/portal/new-ad", label: "Send ad information", am: "የማስታወቂያ መረጃ ላክ" },
+  { href: "/packages", label: "Sponsorship packages", am: "የስፖንሰርሺፕ ጥቅሎች" },
 ];
 
 async function logout() {
