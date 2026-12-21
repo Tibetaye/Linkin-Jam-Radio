@@ -92,3 +92,12 @@ export async function saveTopic(fd: FormData) {
   revalidatePath(`/program/${date}`);
   redirect(`/program/${date}?msg=Saved`);
 }
+
+// Deletes an old program (its topics, scripts and news list). Ad bookings on that date are kept.
+export async function deleteEpisode(fd: FormData) {
+  await requireStaff();
+  const date = String(fd.get("date"));
+  await db.episode.deleteMany({ where: { airDate: date } });
+  revalidatePath("/program");
+  redirect(`/program?msg=${encodeURIComponent(`Deleted the program of ${date}.`)}`);
+}

@@ -4,13 +4,14 @@ import { Badge, Empty, PageHeader } from "@/components/ui";
 import { aiConfigured } from "@/lib/ai/scriptWriter";
 import { ttsConfigured } from "@/lib/ai/voices";
 import { Notice, SCRIPT_STATUS, STYLE_LABEL } from "./status";
-import { rewriteFromSaved } from "./actions";
+import { deleteBrief, rewriteFromSaved } from "./actions";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import { SubmitButton } from "@/components/ads/SubmitButton";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdsPage({ searchParams }: { searchParams: Promise<{ err?: string }> }) {
-  const { err } = await searchParams;
+export default async function AdsPage({ searchParams }: { searchParams: Promise<{ err?: string; msg?: string }> }) {
+  const { err, msg } = await searchParams;
   const [briefs, voiceCount, musicCount] = await Promise.all([
     db.adBrief.findMany({
       orderBy: { createdAt: "desc" },
@@ -27,7 +28,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
         am="የማስታወቂያ ስቱዲዮ"
         action={<Link className="btn" href="/ads/new">Upload partner information</Link>}
       />
-      <Notice err={err} />
+      <Notice err={err} msg={msg} />
       {testMode && (
         <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
           Test mode is on: scripts are samples and voices are a hum, so you can try every step without paying for Claude or ElevenLabs.
@@ -83,6 +84,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
                       )}
                     </td>
                     <td className="text-right">
+                      <div className="flex justify-end gap-1">
                       <form action={rewriteFromSaved}>
                         <input type="hidden" name="id" value={b.id} />
                         {b.scripts[0] && <input type="hidden" name="fromScript" value={b.scripts[0].id} />}
@@ -90,6 +92,13 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
                           ↻ Rewrite{b._count.files ? ` from ${b._count.files} saved doc${b._count.files > 1 ? "s" : ""}` : ""}
                         </SubmitButton>
                       </form>
+                      <form action={deleteBrief}>
+                        <input type="hidden" name="id" value={b.id} />
+                        <ConfirmButton className="rounded px-2 py-1 text-xs text-red-700 hover:bg-red-50" message={`Delete the ad “${b.title}” for ${b.partner.name}? Every version, recording and MP3 is deleted for good.`}>
+                          🗑 Delete
+                        </ConfirmButton>
+                      </form>
+                      </div>
                     </td>
                   </tr>
                 );

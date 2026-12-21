@@ -10,7 +10,8 @@ import { Studio } from "@/components/ads/studio/Studio";
 import { readMixSettings } from "@/lib/mixSettings";
 import { directorConfigured, type SavedNotes } from "@/lib/ai/director";
 import { PrintButton } from "@/components/print/PrintButton";
-import { markApproved, rewriteFromSaved, saveScript, sendForApproval } from "../../actions";
+import { deleteAdAudio, deleteScript, markApproved, rewriteFromSaved, saveScript, sendForApproval } from "../../actions";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import { SubmitButton } from "@/components/ads/SubmitButton";
 import { aiConfigured } from "@/lib/ai/scriptWriter";
 import { Notice, SCRIPT_STATUS, STYLE_LABEL } from "../../status";
@@ -280,6 +281,26 @@ export default async function ScriptPage({
             <Link className="underline" href={`/partners/${s.brief.partnerId}#contracts`}>contracts</Link>.
           </p>
         )}
+      </section>
+      <section className="no-print card space-y-3">
+        <h2 className="font-semibold">Delete</h2>
+        <div className="flex flex-wrap gap-3">
+          {s.audio && (
+            <form action={deleteAdAudio}>
+              <input type="hidden" name="id" value={s.id} />
+              <ConfirmButton className="btn-ghost" message="Delete the exported MP3 of this ad? The recordings and mixer settings are kept, so you can export it again.">
+                Delete the exported MP3 only
+              </ConfirmButton>
+            </form>
+          )}
+          <form action={deleteScript}>
+            <input type="hidden" name="id" value={s.id} />
+            <ConfirmButton message={`Delete the production “${s.title}”? Its script, all recorded takes, mixer settings and the MP3 are deleted for good.`}>
+              Delete this production
+            </ConfirmButton>
+          </form>
+        </div>
+        <p className="text-xs text-slate-500">To delete the whole ad with every version and the partner material, open the ad’s brief or use the Ad studio list.</p>
       </section>
     </div>
   );

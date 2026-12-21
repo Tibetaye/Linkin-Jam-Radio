@@ -3,7 +3,8 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { Badge, Empty, PageHeader } from "@/components/ui";
 import { aiConfigured } from "@/lib/ai/scriptWriter";
-import { deleteBrief, rewriteFromSaved } from "../actions";
+import { deleteBrief, deleteScript, rewriteFromSaved } from "../actions";
+import { ConfirmButton } from "@/components/ConfirmButton";
 import { Notice, SCRIPT_STATUS, STYLE_LABEL } from "../status";
 import { SubmitButton } from "@/components/ads/SubmitButton";
 
@@ -77,7 +78,9 @@ export default async function BriefPage({
           {!aiConfigured() && <span className="text-sm text-amber-800">Needs a free GEMINI_API_KEY in the hosting settings.</span>}
           <form action={deleteBrief} className="ml-auto">
             <input type="hidden" name="id" value={brief.id} />
-            <button className="btn-danger">Delete brief</button>
+            <ConfirmButton message={`Delete the whole ad “${brief.title}”? Every version, recording, mixer setting, MP3 and the uploaded material are deleted for good.`}>
+              Delete the whole ad
+            </ConfirmButton>
           </form>
         </div>
       </section>
@@ -111,6 +114,12 @@ export default async function BriefPage({
                     {s.audio && ` · mixed spot ${(s.audio.durationMs / 1000).toFixed(1)} s`}
                   </p>
                   <Link className="btn text-center" href={`/ads/scripts/${s.id}`}>Open and produce</Link>
+                  <form action={deleteScript}>
+                    <input type="hidden" name="id" value={s.id} />
+                    <ConfirmButton className="w-full text-center text-sm text-red-700 hover:underline" message={`Delete option ${s.option}, “${s.title}”, with its recordings and MP3?`}>
+                      Delete this version
+                    </ConfirmButton>
+                  </form>
                 </article>
               );
             })}

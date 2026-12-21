@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { ConfirmButton } from "@/components/ConfirmButton";
+import { deleteEpisode } from "./actions";
 import { db } from "@/lib/db";
 import { SHOWS, type ShowCode } from "@/lib/shows";
 import { Badge, DualDate, PageHeader } from "@/components/ui";
@@ -17,7 +19,8 @@ const BLURB: Record<ShowCode, string> = {
   THU: "Picks 5 or 6 interesting general-knowledge subjects for the week and explains each in Amharic.",
 };
 
-export default async function ProgramPage() {
+export default async function ProgramPage({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
+  const { msg } = await searchParams;
   const ai = programAiConfigured();
   const cards = await Promise.all(
     ORDER.map(async (show) => {
@@ -31,6 +34,7 @@ export default async function ProgramPage() {
   return (
     <div className="max-w-5xl space-y-6">
       <PageHeader title="This week's programs" am="የሳምንቱ ፕሮግራሞች" />
+      {msg && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{msg}</p>}
       {!ai && (
         <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">
           The buttons need a free GEMINI_API_KEY (from aistudio.google.com) in your hosting settings (Vercel → Settings → Environment Variables), then a redeploy.
@@ -63,10 +67,16 @@ export default async function ProgramPage() {
           <h2 className="mb-2 font-semibold">Earlier programs</h2>
           <ul className="space-y-1 text-sm">
             {past.map((e) => (
-              <li key={e.id}>
+              <li key={e.id} className="flex items-center justify-between gap-2">
                 <Link className="hover:underline" href={`/program/${e.airDate}`}>
                   {e.airDate} · {SHOWS[e.show as ShowCode]?.name} · {e._count.topics} topics
                 </Link>
+                <form action={deleteEpisode}>
+                  <input type="hidden" name="date" value={e.airDate} />
+                  <ConfirmButton className="rounded px-2 py-0.5 text-xs text-red-700 hover:bg-red-50" message={`Delete the program of ${e.airDate} with its topics and scripts? Ad bookings on that day are kept.`}>
+                    🗑 Delete
+                  </ConfirmButton>
+                </form>
               </li>
             ))}
           </ul>

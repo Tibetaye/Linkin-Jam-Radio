@@ -92,10 +92,33 @@ export async function createBrief(fd: FormData) {
   redirect(`/ads/scripts/${script.id}`);
 }
 
+// Deletes the whole ad: the partner material, every script version, recordings and finished audio.
 export async function deleteBrief(fd: FormData) {
   await requireStaff();
-  await db.adBrief.delete({ where: { id: String(fd.get("id")) } });
-  redirect("/ads");
+  const b = await db.adBrief.findUnique({ where: { id: String(fd.get("id")) }, select: { id: true, title: true } });
+  if (b) await db.adBrief.delete({ where: { id: b.id } });
+  revalidatePath("/ads");
+  redirect(`/ads?msg=${encodeURIComponent(b ? `Deleted “${b.title}” and all its productions.` : "Already deleted.")}`);
+}
+
+// Deletes one production (a script version with its takes, mixer settings and finished MP3).
+export async function deleteScript(fd: FormData) {
+  await requireStaff();
+  const s = await db.adScript.findUnique({ where: { id: String(fd.get("id")) }, select: { id: true, title: true, briefId: true } });
+  if (!s) redirect("/ads");
+  await db.adScript.delete({ where: { id: s.id } });
+  const left = await db.adScript.count({ where: { briefId: s.briefId } });
+  revalidatePath("/ads");
+  const msg = encodeURIComponent(`Deleted the production “${s.title}”.`);
+  redirect(left ? `/ads/${s.briefId}?msg=${msg}` : `/ads?msg=${msg}`);
+}
+
+// Deletes only the exported MP3 of a production; the script, takes and mixer stay.
+export async function deleteAdAudio(fd: FormData) {
+  await requireStaff();
+  const id = String(fd.get("id"));
+  await db.adAudio.deleteMany({ where: { scriptId: id } });
+  redirect(`/ads/scripts/${id}?msg=${encodeURIComponent("Deleted the exported MP3. The recordings and mixer settings are kept.")}`);
 }
 
 export async function generateScripts(fd: FormData) {

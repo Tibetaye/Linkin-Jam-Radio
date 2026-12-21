@@ -5,7 +5,8 @@ import { BREAK_START_MINUTE, POSITIONS, SHOWS, type ShowCode } from "@/lib/shows
 import { Badge, DualDate, PageHeader } from "@/components/ui";
 import { RewriteButton } from "@/components/program/RewriteButton";
 import { PrintButton } from "@/components/print/PrintButton";
-import { saveTopic } from "../actions";
+import { deleteEpisode, saveTopic } from "../actions";
+import { ConfirmButton } from "@/components/ConfirmButton";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -114,6 +115,10 @@ export default async function EpisodePage({
           </div>
         );
       })}
+      <form action={deleteEpisode} className="no-print">
+        <input type="hidden" name="date" value={ep.airDate} />
+        <ConfirmButton message={`Delete this program (${ep.airDate}) with its topics and scripts? Ad bookings on that day are kept.`}>Delete this program</ConfirmButton>
+      </form>
     </div>
   );
 }
