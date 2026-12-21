@@ -7,10 +7,18 @@ import { db } from "./db";
 const COOKIE = "session";
 const MAX_AGE_SECONDS = 60 * 60 * 24 * 14;
 
-function secret(): string {
-  const s = process.env.SESSION_SECRET;
-  if (!s || s.length < 16) throw new Error("SESSION_SECRET must be set to at least 16 characters");
-  return s;
+let cachedSecret: string | null = null;
+
+// Uses SESSION_SECRET if it is set; otherwise the app makes a random key once and keeps it in the database.
+async function secret(): Promise<string> {
+  const env = process.env.SESSION_SECRET;
+  if (env && env.length >= 16) return env;
+  if (cachedSecret) return cachedSecret;
+  const fresh = randomBytes(32).toString("hex");
+  await db.appSetting.upsert({ where: { key: "sessionSecret" }, create: { key: "sessionSecret", value: fresh }, update: {} });
+  const row = await db.appSetting.findUniqueOrThrow({ where: { key: "sessionSecret" } });
+  cachedSecret = row.value;
+  return cachedSecret;
 }
 
 export function hashPassword(password: string): string {
@@ -27,14 +35,14 @@ export function verifyPassword(password: string, stored: string): boolean {
   return expected.length === candidate.length && timingSafeEqual(candidate, expected);
 }
 
-function sign(value: string): string {
-  return createHmac("sha256", secret()).update(value).digest("hex");
+async function sign(value: string): Promise<string> {
+  return createHmac("sha256", await secret()).update(value).digest("hex");
 }
 
 export async function createSession(staffId: string) {
   const expires = Math.floor(Date.now() / 1000) + MAX_AGE_SECONDS;
   const payload = `${staffId}.${expires}`;
-  (await cookies()).set(COOKIE, `${payload}.${sign(payload)}`, {
+  (await cookies()).set(COOKIE, `${payload}.${await sign(payload)}`, {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
@@ -53,7 +61,7 @@ export async function currentStaff() {
   const parts = raw.split(".");
   if (parts.length !== 3) return null;
   const [staffId, expires, signature] = parts;
-  const expected = sign(`${staffId}.${expires}`);
+  const expected = await sign(`${staffId}.${expires}`);
   if (
     signature.length !== expected.length ||
     !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))

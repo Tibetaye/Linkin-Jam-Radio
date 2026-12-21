@@ -260,3 +260,9 @@ model MusicTrack {
   data      Bytes
   createdAt DateTime @default(now())
 }
+
+// App-wide settings the app creates for itself (e.g. the login-cookie signing key when SESSION_SECRET is not set)
+model AppSetting {
+  key   String @id
+  value String
+}

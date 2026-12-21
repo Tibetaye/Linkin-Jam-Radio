@@ -14,8 +14,6 @@ export const metadata: Metadata = {
 function missingSettings() {
   const missing: string[] = [];
   if (!process.env.DATABASE_URL) missing.push("DATABASE_URL (connect a Postgres database under Storage)");
-  const s = process.env.SESSION_SECRET;
-  if (!s || s.length < 16) missing.push("SESSION_SECRET (any random text of at least 32 letters and numbers)");
   return missing;
 }
 
