@@ -5,8 +5,10 @@ import { todayIso } from "@/lib/dates";
 import { formatEtb } from "@/lib/money";
 import { invoiceState } from "@/lib/invoices";
 import { Badge, Empty, PageHeader } from "@/components/ui";
+import { requireStaff } from "@/lib/auth";
 
 export default async function InvoicesPage() {
+  await requireStaff();
   await runAutoInvoicing();
   const today = todayIso();
   const invoices = await db.invoice.findMany({

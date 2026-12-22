@@ -3,8 +3,10 @@ import { db } from "@/lib/db";
 import { todayIso } from "@/lib/dates";
 import { contractStatus } from "@/lib/contracts";
 import { Badge, Empty, PageHeader } from "@/components/ui";
+import { requireStaff } from "@/lib/auth";
 
 export default async function PartnersPage() {
+  await requireStaff();
   const today = todayIso();
   const partners = await db.partner.findMany({
     orderBy: { name: "asc" },

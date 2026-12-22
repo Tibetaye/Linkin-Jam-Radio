@@ -7,10 +7,12 @@ import { Notice, SCRIPT_STATUS, STYLE_LABEL } from "./status";
 import { deleteBrief, rewriteFromSaved } from "./actions";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { SubmitButton } from "@/components/ads/SubmitButton";
+import { requireStaff } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdsPage({ searchParams }: { searchParams: Promise<{ err?: string; msg?: string }> }) {
+  await requireStaff();
   const { err, msg } = await searchParams;
   const [briefs, voiceCount, musicCount] = await Promise.all([
     db.adBrief.findMany({

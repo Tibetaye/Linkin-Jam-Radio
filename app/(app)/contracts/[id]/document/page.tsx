@@ -3,8 +3,10 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { ContractDocument } from "@/components/print/ContractDocument";
 import { PrintButton } from "@/components/print/PrintButton";
+import { requireStaff } from "@/lib/auth";
 
 export default async function ContractDocumentPage({ params }: { params: Promise<{ id: string }> }) {
+  await requireStaff();
   const { id } = await params;
   const c = await db.contract.findUnique({ where: { id }, include: { partner: true } });
   if (!c) notFound();

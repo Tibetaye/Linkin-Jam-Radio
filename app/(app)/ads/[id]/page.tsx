@@ -7,6 +7,7 @@ import { deleteBrief, deleteScript, rewriteFromSaved } from "../actions";
 import { ConfirmButton } from "@/components/ConfirmButton";
 import { Notice, SCRIPT_STATUS, STYLE_LABEL } from "../status";
 import { SubmitButton } from "@/components/ads/SubmitButton";
+import { requireStaff } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 // Writing three scripts with Claude can take a minute or two.
@@ -21,6 +22,7 @@ export default async function BriefPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ err?: string; msg?: string }>;
 }) {
+  await requireStaff();
   const { id } = await params;
   const { err, msg } = await searchParams;
   const brief = await db.adBrief.findUnique({

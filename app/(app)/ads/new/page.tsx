@@ -4,12 +4,14 @@ import { SubmitButton } from "@/components/ads/SubmitButton";
 import { aiConfigured } from "@/lib/ai/scriptWriter";
 import { createBrief, createFromAudio } from "../actions";
 import { Notice } from "../status";
+import { requireStaff } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 // Saving the upload also writes the script with Claude, which can take a minute or two.
 export const maxDuration = 300;
 
 export default async function NewBriefPage({ searchParams }: { searchParams: Promise<{ partner?: string; err?: string }> }) {
+  await requireStaff();
   const { partner, err } = await searchParams;
   const partners = await db.partner.findMany({ orderBy: { name: "asc" } });
   const earlier = await db.adBrief.findMany({

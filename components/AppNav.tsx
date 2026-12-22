@@ -44,7 +44,10 @@ export const SECTIONS: Section[] = [
   },
   {
     key: "team", label: "Team", short: "Team", am: "ቡድን", icon: "team",
-    children: [{ href: "/staff", label: "Team", am: "ቡድን" }],
+    children: [
+      { href: "/staff", label: "Team", am: "ቡድን" },
+      { href: "/backup", label: "Backup", am: "መጠባበቂያ ቅጂ" },
+    ],
   },
 ];
 

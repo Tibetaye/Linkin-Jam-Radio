@@ -12,6 +12,7 @@ import { addContact, deleteContact, deletePartner, updatePartner } from "../acti
 import { deletePartnerLogin, togglePartnerLogin } from "../loginActions";
 import { NewPartnerLogin, ResetPartnerPassword } from "../PartnerLogins";
 import { appUrl } from "@/lib/appUrl";
+import { requireStaff } from "@/lib/auth";
 
 export default async function PartnerPage({
   params,
@@ -20,6 +21,7 @@ export default async function PartnerPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ saved?: string }>;
 }) {
+  await requireStaff();
   const { id } = await params;
   const { saved } = await searchParams;
   const today = todayIso();

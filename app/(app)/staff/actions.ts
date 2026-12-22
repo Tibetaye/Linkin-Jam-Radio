@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
-import { hashPassword, requireStaff, verifyPassword } from "@/lib/auth";
+import { createSession, hashPassword, requireStaff, verifyPassword } from "@/lib/auth";
 import { generatePassword } from "@/lib/partnerLogins";
 import { canManageTeam, ROLES, type Role } from "./roles";
 
@@ -79,6 +79,7 @@ export async function changeMyPassword(fd: FormData) {
   if (next.length < 8) redirect(`${to}?err=short#me`);
   if (next !== again) redirect(`${to}?err=match#me`);
   if (next === current) redirect(`${to}?err=same#me`);
-  await db.staff.update({ where: { id: me.id }, data: { passwordHash: hashPassword(next), mustChangePassword: false } });
+  const updated = await db.staff.update({ where: { id: me.id }, data: { passwordHash: hashPassword(next), mustChangePassword: false } });
+  await createSession(updated); // stay signed in here; other devices are signed out
   redirect(to === "/password" ? "/" : "/staff?ok=Password+changed#me");
 }

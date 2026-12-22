@@ -4,9 +4,11 @@ import { appUrl } from "@/lib/appUrl";
 import { Badge, Empty, PageHeader } from "@/components/ui";
 import { NewPartnerLogin, ResetPartnerPassword } from "../partners/PartnerLogins";
 import { togglePartnerLogin } from "../partners/loginActions";
+import { requireStaff } from "@/lib/auth";
 
 // One place to create and manage the usernames and passwords partners use to sign in.
 export default async function PartnerLoginsPage() {
+  await requireStaff();
   const siteUrl = await appUrl();
   const partners = await db.partner.findMany({ orderBy: { name: "asc" }, include: { users: { orderBy: { createdAt: "asc" } } } });
   return (

@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import Link from "next/link";
 import { createPartnerSession, createSession, currentPartnerUser, currentStaff, destroyPartnerSession, destroySession, partnerPasswordMatches, verifyPassword } from "@/lib/auth";
 import { COMPANY } from "@/lib/company";
+import { clearFailures, recordFailure, tooManyTries } from "@/lib/loginLimit";
 
 export const dynamic = "force-dynamic";
 
@@ -12,12 +13,14 @@ async function login(formData: FormData) {
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const username = email.replace(/\s+/g, "");
   const password = String(formData.get("password") ?? "");
+  if (await tooManyTries(username)) redirect("/login?error=wait");
   // One sign-in page for staff and partner companies. Signing in as one ends the other session,
   // so a staff member can test a partner login on the same phone.
   const staff = await db.staff.findUnique({ where: { email } });
   if (staff && verifyPassword(password, staff.passwordHash)) {
+    await clearFailures(username);
     await destroyPartnerSession();
-    await createSession(staff.id);
+    await createSession(staff);
     await db.staff.update({ where: { id: staff.id }, data: { lastLoginAt: new Date() } });
     redirect(staff.mustChangePassword ? "/password" : "/");
   }
@@ -25,10 +28,12 @@ async function login(formData: FormData) {
   if (partnerUser && !partnerUser.active) redirect("/login?error=off");
   if (partnerUser && partnerPasswordMatches(partnerUser, password)) {
     await db.partnerUser.update({ where: { id: partnerUser.id }, data: { lastLoginAt: new Date() } });
+    await clearFailures(username);
     await destroySession();
-    await createPartnerSession(partnerUser.id);
+    await createPartnerSession(partnerUser);
     redirect(partnerUser.mustChangePassword ? "/portal/password" : "/portal");
   }
+  await recordFailure(username);
   redirect("/login?error=1");
 }
 
@@ -66,6 +71,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             <input className="input" id="password" name="password" type="password" required autoComplete="current-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
           </div>
           {error === "off" && <p className="text-sm text-red-700">This partner login is turned off. Please contact {COMPANY.name}.</p>}
+          {error === "wait" && <p className="text-sm text-red-700">Too many wrong passwords. Wait 15 minutes, then try again. / ከ15 ደቂቃ በኋላ እንደገና ይሞክሩ።</p>}
           {error === "1" && (
             <p className="text-sm text-red-700">
               That username or email and password don’t match. Partners: type the username and password exactly as you received

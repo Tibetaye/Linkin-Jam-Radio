@@ -7,6 +7,7 @@ import { Badge, DualDate, PageHeader } from "@/components/ui";
 import { programAiConfigured } from "@/lib/ai/programWriter";
 import { PrepareButton } from "@/components/program/PrepareButton";
 import { nextAirDate } from "./actions";
+import { requireStaff } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 // Each step (search, then one analysis at a time) runs as its own request of up to 5 minutes.
@@ -20,6 +21,7 @@ const BLURB: Record<ShowCode, string> = {
 };
 
 export default async function ProgramPage({ searchParams }: { searchParams: Promise<{ msg?: string }> }) {
+  await requireStaff();
   const { msg } = await searchParams;
   const ai = programAiConfigured();
   const cards = await Promise.all(

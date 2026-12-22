@@ -7,8 +7,10 @@ import { Badge } from "@/components/ui";
 import { PrintButton } from "@/components/print/PrintButton";
 import { InvoiceDocument } from "@/components/print/InvoiceDocument";
 import { deleteInvoice, markSent, recordPayment } from "../actions";
+import { requireStaff } from "@/lib/auth";
 
 export default async function InvoicePage({ params }: { params: Promise<{ id: string }> }) {
+  await requireStaff();
   const { id } = await params;
   const today = todayIso();
   const inv = await db.invoice.findUnique({

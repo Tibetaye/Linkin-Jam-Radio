@@ -3,8 +3,10 @@ import { appUrl } from "@/lib/appUrl";
 import { PackagesSheet } from "@/components/print/PackagesSheet";
 import { PrintButton } from "@/components/print/PrintButton";
 import { SPONSOR_PACKAGES } from "@/lib/packages";
+import { requireStaff } from "@/lib/auth";
 
 export default async function SponsorshipPage() {
+  await requireStaff();
   const share = `${await appUrl()}/packages`;
   return (
     <div className="space-y-4">

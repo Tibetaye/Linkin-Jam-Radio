@@ -55,6 +55,20 @@ npm start                     # open http://localhost:3000 and create the admin 
 
 To try it with sample data: `npm run seed:demo` (adds 3 partners marked “(demo)”; delete them before real use).
 
+## Backups
+
+*Team > Backup* downloads the whole database, recordings included, as one file (owner and admin only). It leaves out the
+login-signing key, so after a restore everyone signs in again with their usual password. To restore, create a new empty
+Postgres database and run:
+
+```bash
+DATABASE_URL="postgresql://..." npx prisma migrate deploy
+DATABASE_URL="postgresql://..." node scripts/restore-backup.mjs linkin-jam-backup-YYYY-MM-DD.jsonl.gz
+```
+
+The script checks that the file is complete and refuses a database that already has records. When you add a table to the
+schema, add it to `lib/backup.ts` too; the backup stops with an error until you do.
+
 ## Company details
 
 Logo and letterhead details are in `public/logo.png` and `lib/company.ts`. Add the company TIN and VAT number there so

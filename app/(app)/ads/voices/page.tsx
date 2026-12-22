@@ -3,10 +3,12 @@ import { db } from "@/lib/db";
 import { Badge, Empty, PageHeader } from "@/components/ui";
 import { addVoice, toggleVoice } from "../actions";
 import { Notice } from "../status";
+import { requireStaff } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export default async function VoicesPage({ searchParams }: { searchParams: Promise<{ err?: string }> }) {
+  await requireStaff();
   const { err } = await searchParams;
   const voices = await db.voice.findMany({ orderBy: [{ active: "desc" }, { kind: "asc" }, { name: "asc" }] });
   return (

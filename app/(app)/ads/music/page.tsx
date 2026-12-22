@@ -4,10 +4,12 @@ import { Badge, Empty, PageHeader } from "@/components/ui";
 import { deleteMusic } from "../actions";
 import { MusicUpload } from "@/components/ads/MusicUpload";
 import { MOODS, Notice } from "../status";
+import { requireStaff } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export default async function MusicPage({ searchParams }: { searchParams: Promise<{ err?: string }> }) {
+  await requireStaff();
   const { err } = await searchParams;
   const tracks = await db.musicTrack.findMany({ select: { id: true, name: true, mood: true, licence: true }, orderBy: { name: "asc" } });
   return (

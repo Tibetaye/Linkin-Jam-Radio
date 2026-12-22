@@ -5,6 +5,7 @@ import { birr, packageByCode, SPONSOR_PACKAGES } from "@/lib/packages";
 import { Empty, PageHeader } from "@/components/ui";
 import { ContractFields, type ContractPreset } from "../ContractFields";
 import { createContract } from "../actions";
+import { requireStaff } from "@/lib/auth";
 
 function addMonths(iso: string, months: number) {
   const [y, m, d] = iso.split("-").map(Number);
@@ -13,6 +14,7 @@ function addMonths(iso: string, months: number) {
 }
 
 export default async function NewContractPage({ searchParams }: { searchParams: Promise<{ partner?: string; pkg?: string }> }) {
+  await requireStaff();
   const { partner, pkg } = await searchParams;
   const partners = await db.partner.findMany({ orderBy: { name: "asc" } });
   const chosen = packageByCode(pkg);

@@ -4,8 +4,10 @@ import { todayIso } from "@/lib/dates";
 import { formatEtb } from "@/lib/money";
 import { contractStatus, PRICING_LABELS } from "@/lib/contracts";
 import { Badge, Empty, PageHeader } from "@/components/ui";
+import { requireStaff } from "@/lib/auth";
 
 export default async function ContractsPage() {
+  await requireStaff();
   const today = todayIso();
   const contracts = await db.contract.findMany({ include: { partner: true }, orderBy: { endDate: "asc" } });
   return (

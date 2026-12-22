@@ -18,6 +18,7 @@ import { ConfirmButton } from "@/components/ConfirmButton";
 import { SubmitButton } from "@/components/ads/SubmitButton";
 import { aiConfigured } from "@/lib/ai/scriptWriter";
 import { Notice, SCRIPT_STATUS, STYLE_LABEL } from "../../status";
+import { requireStaff } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 // Making the voice lines calls the voice service once per line.
@@ -33,6 +34,7 @@ export default async function ScriptPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ err?: string; msg?: string }>;
 }) {
+  await requireStaff();
   const { id } = await params;
   const { err, msg } = await searchParams;
   const s = await db.adScript.findUnique({
