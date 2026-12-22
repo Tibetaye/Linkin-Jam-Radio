@@ -39,10 +39,20 @@ async function sign(value: string): Promise<string> {
   return createHmac("sha256", await secret()).update(value).digest("hex");
 }
 
-export async function createSession(staffId: string) {
+// The signature covers the password too, so changing or resetting a password signs out every device
+// that used the old one.
+const sessionText = (kind: "staff" | "partner", id: string, expires: string | number, passwordHash: string) => `${kind}:${id}.${expires}.${passwordHash}`;
+
+function sameText(a: string, b: string): boolean {
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+export async function createSession(staff: { id: string; passwordHash: string }) {
   const expires = Math.floor(Date.now() / 1000) + MAX_AGE_SECONDS;
-  const payload = `${staffId}.${expires}`;
-  (await cookies()).set(COOKIE, `${payload}.${await sign(payload)}`, {
+  const signature = await sign(sessionText("staff", staff.id, expires, staff.passwordHash));
+  (await cookies()).set(COOKIE, `${staff.id}.${expires}.${signature}`, {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
@@ -61,15 +71,10 @@ export async function currentStaff() {
   const parts = raw.split(".");
   if (parts.length !== 3) return null;
   const [staffId, expires, signature] = parts;
-  const expected = await sign(`${staffId}.${expires}`);
-  if (
-    signature.length !== expected.length ||
-    !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))
-  ) {
-    return null;
-  }
-  if (Number(expires) < Date.now() / 1000) return null;
-  return db.staff.findUnique({ where: { id: staffId } });
+  if (!(Number(expires) > Date.now() / 1000)) return null;
+  const staff = await db.staff.findUnique({ where: { id: staffId } });
+  if (!staff || !sameText(signature, await sign(sessionText("staff", staff.id, expires, staff.passwordHash)))) return null;
+  return staff;
 }
 
 export async function requireStaff() {
@@ -82,10 +87,10 @@ export async function requireStaff() {
 
 const PARTNER_COOKIE = "psession";
 
-export async function createPartnerSession(userId: string) {
+export async function createPartnerSession(user: { id: string; passwordHash: string }) {
   const expires = Math.floor(Date.now() / 1000) + MAX_AGE_SECONDS;
-  const payload = `p:${userId}.${expires}`;
-  (await cookies()).set(PARTNER_COOKIE, `${userId}.${expires}.${await sign(payload)}`, {
+  const signature = await sign(sessionText("partner", user.id, expires, user.passwordHash));
+  (await cookies()).set(PARTNER_COOKIE, `${user.id}.${expires}.${signature}`, {
     httpOnly: true,
     sameSite: "lax",
     secure: process.env.NODE_ENV === "production",
@@ -104,11 +109,10 @@ export async function currentPartnerUser() {
   const parts = raw.split(".");
   if (parts.length !== 3) return null;
   const [userId, expires, signature] = parts;
-  const expected = await sign(`p:${userId}.${expires}`);
-  if (signature.length !== expected.length || !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return null;
-  if (Number(expires) < Date.now() / 1000) return null;
+  if (!(Number(expires) > Date.now() / 1000)) return null;
   const user = await db.partnerUser.findUnique({ where: { id: userId }, include: { partner: true } });
-  return user?.active ? user : null;
+  if (!user?.active || !sameText(signature, await sign(sessionText("partner", user.id, expires, user.passwordHash)))) return null;
+  return user;
 }
 
 export async function requirePartner() {

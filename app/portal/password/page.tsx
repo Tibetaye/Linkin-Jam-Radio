@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
-import { hashPassword, partnerPasswordMatches, requirePartner } from "@/lib/auth";
+import { createPartnerSession, hashPassword, partnerPasswordMatches, requirePartner } from "@/lib/auth";
 import { PageHeader } from "@/components/ui";
 
 async function changePassword(fd: FormData) {
@@ -13,7 +13,8 @@ async function changePassword(fd: FormData) {
   if (next.length < 8) redirect("/portal/password?err=short");
   if (next !== again) redirect("/portal/password?err=match");
   if (next === current) redirect("/portal/password?err=same");
-  await db.partnerUser.update({ where: { id: user.id }, data: { passwordHash: hashPassword(next), mustChangePassword: false } });
+  const updated = await db.partnerUser.update({ where: { id: user.id }, data: { passwordHash: hashPassword(next), mustChangePassword: false } });
+  await createPartnerSession(updated); // stay signed in here; other devices are signed out
   redirect("/portal?pw=1");
 }
 

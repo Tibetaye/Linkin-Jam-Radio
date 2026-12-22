@@ -1,11 +1,14 @@
+import type { Prisma } from "@prisma/client";
 import { db } from "./db";
 import { addDays, todayIso, formatGregorian } from "./dates";
 import { VAT_RATE, vatOf } from "./money";
 import { SHOWS, type ShowCode } from "./shows";
 import { PRICING_LABELS } from "./contracts";
 
-async function nextInvoiceNumber(year: string) {
-  const count = await db.invoice.count({ where: { number: { startsWith: `INV-${year}-` } } });
+// Counts inside the caller's transaction: each server instance has one database connection, so a
+// second query outside it would wait for that same transaction until it times out.
+async function nextInvoiceNumber(tx: Prisma.TransactionClient, year: string) {
+  const count = await tx.invoice.count({ where: { number: { startsWith: `INV-${year}-` } } });
   return `INV-${year}-${String(count + 1).padStart(4, "0")}`;
 }
 
@@ -98,7 +101,7 @@ export async function generateInvoice(
   }
   const issueDate = todayIso();
   const invoice = await db.$transaction(async (tx) => {
-    const number = await nextInvoiceNumber(issueDate.slice(0, 4));
+    const number = await nextInvoiceNumber(tx, issueDate.slice(0, 4));
     const inv = await tx.invoice.create({
       data: {
         number,

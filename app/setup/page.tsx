@@ -20,7 +20,7 @@ async function createAdmin(formData: FormData) {
       passwordHash: hashPassword(password),
     },
   });
-  await createSession(staff.id);
+  await createSession(staff);
   redirect("/");
 }
 
