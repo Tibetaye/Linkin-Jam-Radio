@@ -7,8 +7,10 @@ import { invoiceState } from "@/lib/invoices";
 import { SHOWS, SLOTS_PER_SHOW, type ShowCode } from "@/lib/shows";
 import { HomeCharts } from "@/components/charts/HomeCharts";
 import { Badge, DualDate, Empty, PageHeader, Stat } from "@/components/ui";
+import { requireStaff } from "@/lib/auth";
 
 export default async function Dashboard() {
+  await requireStaff();
   await runAutoInvoicing();
   const today = todayIso();
   const weekStart = startOfWeek(today);

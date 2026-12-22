@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { Badge, Empty, PageHeader } from "@/components/ui";
+import { requireStaff } from "@/lib/auth";
 
 export default async function MessagesPage() {
+  await requireStaff();
   const messages = await db.message.findMany({ include: { partner: true }, orderBy: { createdAt: "desc" }, take: 200 });
   return (
     <div>

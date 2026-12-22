@@ -2,8 +2,10 @@ import { db } from "@/lib/db";
 import { PageHeader } from "@/components/ui";
 import { LetterFields } from "../LetterFields";
 import { createLetter } from "../actions";
+import { requireStaff } from "@/lib/auth";
 
 export default async function NewLetterPage({ searchParams }: { searchParams: Promise<{ partner?: string }> }) {
+  await requireStaff();
   const { partner } = await searchParams;
   const p = partner ? await db.partner.findUnique({ where: { id: partner } }) : null;
   const to = p ? [p.nameAm || p.name, p.address].filter(Boolean).join("\n") : undefined;

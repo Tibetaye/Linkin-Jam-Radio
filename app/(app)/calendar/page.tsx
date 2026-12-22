@@ -5,6 +5,7 @@ import { formatEthiopian } from "@/lib/ethiopian";
 import { BREAKS, BREAK_START_MINUTE, POSITIONS, SHOWS, parseShows, showForWeekday, type ShowCode } from "@/lib/shows";
 import { Badge, PageHeader } from "@/components/ui";
 import { airedAction, bookAction, missedAction, removeAction, resetAction } from "./actions";
+import { requireStaff } from "@/lib/auth";
 
 const COLORS = [
   "border-orange-300 bg-orange-50",
@@ -30,6 +31,7 @@ export default async function CalendarPage({
 }: {
   searchParams: Promise<{ week?: string; error?: string }>;
 }) {
+  await requireStaff();
   const sp = await searchParams;
   const week = startOfWeek(sp.week && /^\d{4}-\d{2}-\d{2}$/.test(sp.week) ? sp.week : todayIso());
   const weekEnd = addDays(week, 6);

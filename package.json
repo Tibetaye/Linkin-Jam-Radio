@@ -11,7 +11,7 @@
     "seed": "node prisma/seed.mjs",
     "seed:demo": "node prisma/seed.mjs --demo",
     "postinstall": "prisma generate",
-    "vercel-build": "node scripts/migrate.mjs && next build --turbopack"
+    "vercel-build": "node scripts/check-page-guards.mjs && node scripts/migrate.mjs && next build --turbopack"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",

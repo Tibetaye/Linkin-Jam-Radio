@@ -7,6 +7,7 @@ import { RewriteButton } from "@/components/program/RewriteButton";
 import { PrintButton } from "@/components/print/PrintButton";
 import { deleteEpisode, saveTopic } from "../actions";
 import { ConfirmButton } from "@/components/ConfirmButton";
+import { requireStaff } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -20,6 +21,7 @@ export default async function EpisodePage({
   params: Promise<{ date: string }>;
   searchParams: Promise<{ msg?: string }>;
 }) {
+  await requireStaff();
   const { date } = await params;
   const { msg } = await searchParams;
   const [ep, bookings] = await Promise.all([

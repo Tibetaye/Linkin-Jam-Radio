@@ -5,8 +5,10 @@ import { LetterDocument } from "@/components/print/LetterDocument";
 import { PrintButton } from "@/components/print/PrintButton";
 import { LetterFields } from "../LetterFields";
 import { deleteLetter, updateLetter } from "../actions";
+import { requireStaff } from "@/lib/auth";
 
 export default async function LetterPage({ params }: { params: Promise<{ id: string }> }) {
+  await requireStaff();
   const { id } = await params;
   const l = await db.letter.findUnique({ where: { id } });
   if (!l) notFound();

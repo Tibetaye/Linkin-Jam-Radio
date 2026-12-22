@@ -8,6 +8,7 @@ import { contractStatus, packageBalance, PRICING_LABELS } from "@/lib/contracts"
 import { Badge, PageHeader } from "@/components/ui";
 import { ContractFields } from "../ContractFields";
 import { autoBookAction, deleteContract, invoiceAction, updateContract } from "../actions";
+import { requireStaff } from "@/lib/auth";
 
 function monthBounds(iso: string) {
   const [y, m] = iso.split("-").map(Number);
@@ -23,6 +24,7 @@ export default async function ContractPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ msg?: string; err?: string }>;
 }) {
+  await requireStaff();
   const { id } = await params;
   const { msg, err } = await searchParams;
   const today = todayIso();

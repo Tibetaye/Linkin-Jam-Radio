@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { Empty, PageHeader } from "@/components/ui";
+import { requireStaff } from "@/lib/auth";
 
 export default async function LettersPage() {
+  await requireStaff();
   const letters = await db.letter.findMany({ orderBy: [{ date: "desc" }, { createdAt: "desc" }] });
   return (
     <div className="max-w-4xl">
