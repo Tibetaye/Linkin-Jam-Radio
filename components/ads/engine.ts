@@ -509,13 +509,15 @@ export function buildGraph(
 export async function renderMix(
   prep: Prep,
   settings: MixSettings,
-  opts: { measureOnly?: boolean } = {},
+  opts: { measureOnly?: boolean; raw?: boolean } = {},
 ): Promise<{ buffer: AudioBuffer; lufs: number; rawLufs: number; peakDb: number }> {
   const ctx = new OfflineAudioContext(2, Math.ceil(prep.total * RATE), RATE);
   const g = buildGraph(ctx, prep, settings, { live: false });
   g.start(0, 0);
   const out = await ctx.startRendering();
   const rawLufs = await measureLufs(out);
+  // raw: the mix before loudness and limiting (for the broadcast master, which does its own).
+  if (opts.raw) return { buffer: out, lufs: rawLufs, rawLufs, peakDb: 0 };
   const gain = rawLufs > -70 ? db(settings.master.loudness - rawLufs) : 1;
   if (opts.measureOnly) {
     // quick readout: the export normalises to the target and limits peaks to -1 dBFS

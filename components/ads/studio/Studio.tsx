@@ -18,6 +18,7 @@ import type { MixSettings } from "@/lib/mixSettings";
 import { SYLLABLES_PER_SECOND, syllables } from "@/lib/adLength";
 import { RATE, builtInMusic, db, encodeMp3 } from "../mixer";
 import { buildGraph, meterDb, prepareMix, renderMix, type Graph, type Prep } from "../engine";
+import { BroadcastMaster } from "../BroadcastMaster";
 import { Booth, type BoothPhase } from "./Booth";
 import { Console } from "./Console";
 import { Timeline, fmt } from "./Timeline";
@@ -560,6 +561,19 @@ export function Studio({
           )}
           <button type="button" className="h-9 w-9 rounded bg-slate-800 hover:bg-slate-700" aria-label="Stop" onClick={() => stopPlayback(0)}>■</button>
         </div>
+        <BroadcastMaster
+          dark
+          name={downloadName}
+          disabled={!prep || phase !== "idle"}
+          onBefore={() => stopPlayback()}
+          getSource={async () => {
+            const p = prepRef.current;
+            if (!p) throw new Error("The studio is still loading.");
+            const missing = has.map((h, i) => (h ? -1 : i)).filter((i) => i >= 0);
+            if (missing.length) throw new Error(`Line${missing.length > 1 ? "s" : ""} ${missing.map((i) => i + 1).join(", ")} ${missing.length > 1 ? "have" : "has"} no voice yet. Record ${missing.length > 1 ? "them" : "it"}, or press Export MP3 once to make the machine voices.`);
+            return (await renderMix(p, settingsRef.current, { raw: true })).buffer;
+          }}
+        />
         <span className="rounded bg-black px-2 py-1 font-mono text-sm tabular-nums text-emerald-400" data-testid="clock">
           {fmt(position)} / {fmt(total)}
         </span>

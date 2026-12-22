@@ -56,7 +56,7 @@ export function trimSilence(ctx: BaseAudioContext, b: AudioBuffer): AudioBuffer 
 
 // Integrated loudness in LUFS (ITU-R BS.1770-4: K-weighting, 400 ms blocks, absolute and relative gates).
 // Computed directly in JavaScript (one pass, no extra audio rendering), so it is quick on phones.
-function kCoefficients(fs: number) {
+export function kCoefficients(fs: number) {
   // BS.1770 filters re-derived for the sample rate (equal to the published 48 kHz values at 48 kHz).
   const G = 3.999843853973347;
   let f0 = 1681.974450955533, Q = 0.7071752369554196;
@@ -262,7 +262,7 @@ export function overBy(lineSeconds: number[]) {
 // ---------- the mix: see engine.ts ----------
 
 // 48 kHz stereo MP3 at 192 kbps. Runs in a background worker (with progress); falls back to the page if workers are unavailable.
-export async function encodeMp3(buf: AudioBuffer, onProgress?: (f: number) => void): Promise<Blob> {
+export async function encodeMp3(buf: AudioBuffer, onProgress?: (f: number) => void, kbps = 192): Promise<Blob> {
   const left = buf.getChannelData(0).slice();
   const right = (buf.numberOfChannels > 1 ? buf.getChannelData(1) : buf.getChannelData(0)).slice();
   try {
@@ -273,15 +273,15 @@ export async function encodeMp3(buf: AudioBuffer, onProgress?: (f: number) => vo
         else if (e.data.progress !== undefined) onProgress?.(e.data.progress);
       };
       worker.onerror = (e) => reject(e);
-      worker.postMessage({ left, right, rate: buf.sampleRate, kbps: 192 }, [left.buffer, right.buffer]);
+      worker.postMessage({ left, right, rate: buf.sampleRate, kbps }, [left.buffer, right.buffer]);
     }).finally(() => worker.terminate());
     return new Blob(parts as BlobPart[], { type: "audio/mpeg" });
   } catch {
-    return encodeMp3Here(buf, onProgress);
+    return encodeMp3Here(buf, onProgress, kbps);
   }
 }
 
-async function encodeMp3Here(buf: AudioBuffer, onProgress?: (f: number) => void): Promise<Blob> {
+async function encodeMp3Here(buf: AudioBuffer, onProgress?: (f: number) => void, kbps = 192): Promise<Blob> {
   const { Mp3Encoder } = await import("@breezystack/lamejs");
   const left = buf.getChannelData(0);
   const right = buf.numberOfChannels > 1 ? buf.getChannelData(1) : left;
@@ -292,7 +292,7 @@ async function encodeMp3Here(buf: AudioBuffer, onProgress?: (f: number) => void)
   };
   const l = toInt(left);
   const r = toInt(right);
-  const enc = new Mp3Encoder(2, buf.sampleRate, 192);
+  const enc = new Mp3Encoder(2, buf.sampleRate, kbps);
   const parts: BlobPart[] = [];
   const step = 1152 * 40;
   for (let i = 0; i < l.length; i += step) {

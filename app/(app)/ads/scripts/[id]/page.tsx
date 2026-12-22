@@ -8,6 +8,7 @@ import { SPEECH_MAX_SECONDS, SPEECH_MIN_SECONDS, speechSeconds, spokenWords } fr
 import { appUrl } from "@/lib/appUrl";
 import { Studio } from "@/components/ads/studio/Studio";
 import { UploadMix } from "@/components/ads/UploadMix";
+import { FileBroadcastMaster } from "@/components/ads/BroadcastMaster";
 import { readMixSettings } from "@/lib/mixSettings";
 import { directorConfigured, type SavedNotes } from "@/lib/ai/director";
 import { PrintButton } from "@/components/print/PrintButton";
@@ -270,7 +271,12 @@ export default async function ScriptPage({
           Already have a 1-minute mix made elsewhere, or an earlier one? Upload it here (MP3, M4A, WAV, at most 60 seconds). It becomes this ad&apos;s final mix{lines.length ? " in place of the studio export" : ""}.
         </p>
         <UploadMix scriptId={s.id} hasMix={Boolean(s.audio)} />
-        {lines.length === 0 && s.audio && <audio className="w-full" controls preload="none" src={`/api/ads/audio/${s.id}?v=${s.audio.createdAt.getTime()}`} />}
+        {lines.length === 0 && s.audio && (
+          <div className="flex flex-wrap items-center gap-2">
+            <audio className="min-w-0 flex-1" controls preload="none" src={`/api/ads/audio/${s.id}?v=${s.audio.createdAt.getTime()}`} />
+            <FileBroadcastMaster scriptId={s.id} name={`${s.brief.partner.name} - ${s.title}`} version={s.audio.createdAt.getTime()} />
+          </div>
+        )}
       </section>
 
       <section className="no-print card space-y-3">
