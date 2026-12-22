@@ -1,80 +1,82 @@
-import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
 import { db } from "@/lib/db";
-import { hashPassword, requireStaff } from "@/lib/auth";
+import { requireStaff } from "@/lib/auth";
+import { appUrl } from "@/lib/appUrl";
 import { Badge, PageHeader } from "@/components/ui";
+import { ConfirmButton } from "@/components/ConfirmButton";
+import { changeMyPassword, changeRole, removeTeamMember } from "./actions";
+import { AddTeamMember, ResetTeamPassword } from "./TeamForms";
+import { canManageTeam, roleLabel, ROLES } from "./roles";
+import { PasswordFields, PW_ERRORS } from "./PasswordFields";
 
-const ROLES = ["ADMIN", "PRODUCER", "SALES", "FINANCE"];
+export const dynamic = "force-dynamic";
 
-async function addStaff(fd: FormData) {
-  "use server";
-  const me = await requireStaff();
-  if (me.role !== "ADMIN") redirect("/staff?err=Only+an+admin+can+add+staff");
-  const email = String(fd.get("email") ?? "").trim().toLowerCase();
-  const password = String(fd.get("password") ?? "");
-  if (password.length < 8) redirect("/staff?err=Password+must+be+at+least+8+characters");
-  if (await db.staff.findUnique({ where: { email } })) redirect("/staff?err=That+email+is+already+used");
-  await db.staff.create({
-    data: {
-      name: String(fd.get("name") ?? "").trim() || email,
-      email,
-      role: ROLES.includes(String(fd.get("role"))) ? String(fd.get("role")) : "SALES",
-      passwordHash: hashPassword(password),
-    },
-  });
-  revalidatePath("/staff");
-  redirect("/staff");
-}
-
-async function changePassword(fd: FormData) {
-  "use server";
-  const me = await requireStaff();
-  const password = String(fd.get("password") ?? "");
-  if (password.length < 8) redirect("/staff?err=Password+must+be+at+least+8+characters");
-  await db.staff.update({ where: { id: me.id }, data: { passwordHash: hashPassword(password) } });
-  redirect("/staff?ok=1");
-}
-
-export default async function StaffPage({ searchParams }: { searchParams: Promise<{ err?: string; ok?: string }> }) {
+// The team: who can sign in to the app, and with which role. The owner or an admin adds people here.
+export default async function TeamPage({ searchParams }: { searchParams: Promise<{ err?: string; ok?: string }> }) {
   const me = await requireStaff();
   const { err, ok } = await searchParams;
-  const staff = await db.staff.findMany({ orderBy: { name: "asc" } });
+  const [staff, siteUrl] = await Promise.all([db.staff.findMany({ orderBy: [{ createdAt: "asc" }] }), appUrl()]);
+  const manage = canManageTeam(me.role);
   return (
-    <div className="max-w-3xl space-y-6">
-      <PageHeader title="Staff" am="ሰራተኞች" />
-      {err && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{err}</p>}
-      {ok && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">Password changed.</p>}
-      <section className="card">
-        <table className="table">
-          <tbody>
-            {staff.map((s) => (
-              <tr key={s.id}>
-                <td className="font-medium">{s.name}</td>
-                <td>{s.email}</td>
-                <td><Badge tone={s.role === "ADMIN" ? "brand" : "slate"}>{s.role.toLowerCase()}</Badge></td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
-      {me.role === "ADMIN" && (
-        <form action={addStaff} className="card grid gap-3 sm:grid-cols-2">
-          <h2 className="font-semibold sm:col-span-2">Add a staff member</h2>
-          <input className="input" name="name" placeholder="Name" required />
-          <input className="input" name="email" type="email" placeholder="Email" required />
-          <select className="input" name="role" defaultValue="SALES">
-            {ROLES.map((r) => <option key={r} value={r}>{r.toLowerCase()}</option>)}
-          </select>
-          <input className="input" name="password" type="password" placeholder="Starting password (8+ characters)" required />
-          <button className="btn sm:col-span-2">Add staff member</button>
-        </form>
+    <div className="max-w-4xl space-y-6">
+      <PageHeader title="Team" am="ቡድን" />
+      {err && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{PW_ERRORS[err] ?? err}</p>}
+      {ok && <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">{ok}</p>}
+
+      {manage && (
+        <section className="card space-y-3" id="add">
+          <div>
+            <h2 className="font-semibold">Add a person: owner, admin or staff</h2>
+            <p className="text-sm text-slate-600">
+              The app makes a first password and shows it once. Send it to the person; they choose their own password the first time they sign in at {siteUrl}/login.
+            </p>
+          </div>
+          <AddTeamMember siteUrl={siteUrl} />
+        </section>
       )}
-      <form action={changePassword} className="card flex flex-wrap items-end gap-3">
-        <div className="flex-1">
-          <label className="label">Change my password</label>
-          <input className="input" name="password" type="password" placeholder="New password" required />
-        </div>
-        <button className="btn-ghost">Update</button>
+
+      <section className="card">
+        <h2 className="mb-3 font-semibold">People who can sign in</h2>
+        <ul className="space-y-2 text-sm">
+          {staff.map((s) => (
+            <li key={s.id} className="flex flex-wrap items-start justify-between gap-2 rounded-lg bg-slate-50 p-3">
+              <span>
+                <b>{s.name}</b> {s.id === me.id && <span className="text-xs text-slate-500">(you)</span>}
+                <span className="block font-mono text-xs">{s.email}</span>
+                <span className="block text-xs text-slate-500">
+                  {s.mustChangePassword ? "has not chosen a password yet" : s.lastLoginAt ? `last signed in ${s.lastLoginAt.toISOString().slice(0, 10)}` : "active"}
+                </span>
+              </span>
+              <span className="flex flex-wrap items-start gap-2">
+                {manage && s.id !== me.id ? (
+                  <form action={changeRole} className="flex items-center gap-1">
+                    <input type="hidden" name="id" value={s.id} />
+                    <select className="input !py-1 text-xs" name="role" defaultValue={s.role}>
+                      {ROLES.map((r) => <option key={r.key} value={r.key}>{r.label}</option>)}
+                    </select>
+                    <button className="btn-ghost !px-2 !py-1 text-xs">Save</button>
+                  </form>
+                ) : (
+                  <Badge tone={canManageTeam(s.role) ? "brand" : "slate"}>{roleLabel(s.role)}</Badge>
+                )}
+                {manage && s.id !== me.id && <ResetTeamPassword id={s.id} siteUrl={siteUrl} />}
+                {manage && s.id !== me.id && (
+                  <form action={removeTeamMember}>
+                    <input type="hidden" name="id" value={s.id} />
+                    <ConfirmButton className="btn-ghost !px-2 !py-1 text-xs text-red-700" message={`Remove ${s.name}? They will no longer be able to sign in.`}>Remove</ConfirmButton>
+                  </form>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+        {!manage && <p className="mt-3 text-xs text-slate-500">Only the owner or an admin can add or change people.</p>}
+      </section>
+
+      <form id="me" action={changeMyPassword} className="card scroll-mt-4 space-y-3">
+        <h2 className="font-semibold">Change my password</h2>
+        <input type="hidden" name="back" value="/staff" />
+        <PasswordFields />
+        <button className="btn-ghost">Save my new password</button>
       </form>
     </div>
   );

@@ -9,7 +9,7 @@ datasource db {
   url       = env("DATABASE_URL")
 }
 
-// Staff who log in to the app. role: ADMIN | PRODUCER | SALES | FINANCE
+// Staff who log in to the app. role: OWNER | ADMIN | PRODUCER | SALES | FINANCE (owner and admin manage the team)
 model Staff {
   id           String   @id @default(cuid())
   name         String
@@ -17,6 +17,8 @@ model Staff {
   passwordHash String
   role         String   @default("ADMIN")
   createdAt    DateTime @default(now())
+  mustChangePassword Boolean   @default(false) // set when someone else made the password
+  lastLoginAt        DateTime?
 }
 
 model Partner {

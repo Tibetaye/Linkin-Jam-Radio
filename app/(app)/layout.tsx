@@ -15,6 +15,7 @@ async function logout() {
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const staff = await requireStaff();
+  if (staff.mustChangePassword) redirect("/password");
   const today = todayIso();
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
@@ -30,14 +31,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </Link>
         <div className="mx-4 mb-3 hidden h-0.5 w-12 bg-gold md:block" />
         <SideNav />
-        {/* Less-used items stay out of the main menu: team and sign-out sit with the user's name. */}
+        {/* My password and sign-out sit with the user's name. */}
         <div className="flex items-center gap-3 px-3 text-xs text-slate-500 md:mt-auto md:block md:space-y-1 md:border-t md:border-slate-100 md:p-4">
           <div className="hidden md:block">
             <p>{formatGregorian(today, true)}</p>
             <p>{formatEthiopian(today)}</p>
           </div>
           <p className="hidden font-medium text-ink md:mt-3 md:block">{staff.name}</p>
-          <Link className="text-brand-dark hover:underline md:block" href="/staff">Team</Link>
+          <Link className="text-brand-dark hover:underline md:block" href="/staff#me">My password</Link>
           <form action={logout}>
             <button className="text-brand-dark hover:underline">Sign out</button>
           </form>

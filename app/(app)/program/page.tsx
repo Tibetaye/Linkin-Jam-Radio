@@ -65,18 +65,22 @@ export default async function ProgramPage({ searchParams }: { searchParams: Prom
       {past.length > 0 && (
         <section className="card">
           <h2 className="mb-2 font-semibold">Earlier programs</h2>
-          <ul className="space-y-1 text-sm">
+          <ul className="divide-y divide-slate-100 text-sm">
             {past.map((e) => (
-              <li key={e.id} className="flex items-center justify-between gap-2">
-                <Link className="hover:underline" href={`/program/${e.airDate}`}>
-                  {e.airDate} · {SHOWS[e.show as ShowCode]?.name} · {e._count.topics} topics
+              <li key={e.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
+                <Link className="min-w-0" href={`/program/${e.airDate}`}>
+                  <span className="block font-medium hover:underline">{SHOWS[e.show as ShowCode]?.name ?? e.show} <span className="font-normal text-slate-500">· {e._count.topics} topics</span></span>
+                  <span className="block text-slate-500"><DualDate iso={e.airDate} /></span>
                 </Link>
+                <span className="flex items-center gap-2">
+                <Link className="btn-ghost !px-3 !py-1.5" href={`/program/${e.airDate}`}>Open</Link>
                 <form action={deleteEpisode}>
                   <input type="hidden" name="date" value={e.airDate} />
-                  <ConfirmButton className="rounded px-2 py-0.5 text-xs text-red-700 hover:bg-red-50" message={`Delete the program of ${e.airDate} with its topics and scripts? Ad bookings on that day are kept.`}>
+                  <ConfirmButton className="btn-ghost !px-3 !py-1.5 !text-red-700" message={`Delete the program of ${e.airDate} with its topics and scripts? Ad bookings on that day are kept.`}>
                     🗑 Delete
                   </ConfirmButton>
                 </form>
+                </span>
               </li>
             ))}
           </ul>

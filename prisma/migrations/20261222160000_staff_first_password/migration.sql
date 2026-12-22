@@ -1,0 +1,2 @@
+ALTER TABLE "Staff" ADD COLUMN "mustChangePassword" BOOLEAN NOT NULL DEFAULT false;
+ALTER TABLE "Staff" ADD COLUMN "lastLoginAt" TIMESTAMP(3);

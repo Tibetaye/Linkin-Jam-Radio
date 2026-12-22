@@ -18,7 +18,8 @@ async function login(formData: FormData) {
   if (staff && verifyPassword(password, staff.passwordHash)) {
     await destroyPartnerSession();
     await createSession(staff.id);
-    redirect("/");
+    await db.staff.update({ where: { id: staff.id }, data: { lastLoginAt: new Date() } });
+    redirect(staff.mustChangePassword ? "/password" : "/");
   }
   const partnerUser = await db.partnerUser.findUnique({ where: { username } });
   if (partnerUser && !partnerUser.active) redirect("/login?error=off");

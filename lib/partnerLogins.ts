@@ -19,7 +19,7 @@ export async function uniqueUsername(wanted: string): Promise<string> {
   const base = cleanUsername(wanted) || "partner";
   for (let n = 0; n < 1000; n++) {
     const candidate = n === 0 ? base : `${base}${n + 1}`;
-    if (!(await db.partnerUser.findUnique({ where: { username: candidate } }))) return candidate;
+    if (!(await db.partnerUser.findUnique({ where: { username: candidate } })) && !(await db.staff.findUnique({ where: { email: candidate } }))) return candidate;
   }
   return `${base}${randomInt(10000, 99999)}`;
 }

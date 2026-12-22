@@ -15,7 +15,7 @@ export async function createPartnerLogin(_prev: LoginResult, fd: FormData): Prom
   if (!partner) return { ok: false, error: "Partner not found." };
   const name = String(fd.get("name") ?? "").trim() || partner.name;
   const typed = cleanUsername(String(fd.get("username") ?? ""));
-  if (typed && (await db.partnerUser.findUnique({ where: { username: typed } }))) {
+  if (typed && ((await db.partnerUser.findUnique({ where: { username: typed } })) || (await db.staff.findUnique({ where: { email: typed } })))) {
     return { ok: false, error: `The username "${typed}" is already taken. Try another, or leave it empty.` };
   }
   const username = typed || (await uniqueUsername(partner.name));
