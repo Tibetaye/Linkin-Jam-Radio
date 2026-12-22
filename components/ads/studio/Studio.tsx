@@ -615,9 +615,12 @@ export function Studio({
           {exported.edited && <span className="rounded bg-sky-900 px-2 py-0.5 text-[11px] text-sky-200">edited</span>}
         </div>
       )}
-      {exported && (
-        <WaveEditorPanel scriptId={scriptId} version={exported.at} dark />
-      )}
+      <WaveEditorPanel
+        scriptId={scriptId}
+        version={exported ? exported.at : null}
+        dark
+        emptyNote={<>No mix to edit yet. Press the red <b className="text-white">Export MP3</b> button at the top first: the finished mix then shows here as a waveform you can cut and clean up.</>}
+      />
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)]">
         <section className="rounded-lg border border-slate-800 bg-slate-900/60 p-3">

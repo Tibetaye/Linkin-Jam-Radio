@@ -304,7 +304,17 @@ export function WaveEditor({ scriptId, version, dark = false }: { scriptId: stri
 }
 
 // Folded panel: the editor loads the audio only when opened.
-export function WaveEditorPanel({ scriptId, version, dark = false }: { scriptId: string; version: number; dark?: boolean }) {
+export function WaveEditorPanel({
+  scriptId,
+  version,
+  dark = false,
+  emptyNote,
+}: {
+  scriptId: string;
+  version: number | null; // null: no mix on file yet
+  dark?: boolean;
+  emptyNote?: React.ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   return (
     <details
@@ -313,7 +323,8 @@ export function WaveEditorPanel({ scriptId, version, dark = false }: { scriptId:
       onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}
     >
       <summary className={`cursor-pointer font-semibold ${dark ? "text-white" : ""}`}>✂ Edit the waveform: cut breaths, pauses and wrong sounds</summary>
-      {open && <div className="mt-2"><WaveEditor scriptId={scriptId} version={version} dark={dark} /></div>}
+      {open && version !== null && <div className="mt-2"><WaveEditor scriptId={scriptId} version={version} dark={dark} /></div>}
+      {open && version === null && <div className="mt-2 text-sm opacity-80" data-testid="wave-empty">{emptyNote ?? "Export or upload the mix first, then edit it here."}</div>}
     </details>
   );
 }
