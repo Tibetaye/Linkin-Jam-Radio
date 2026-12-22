@@ -1,0 +1,1 @@
+ALTER TABLE "AdAudio" ADD COLUMN "editedAt" TIMESTAMP(3);

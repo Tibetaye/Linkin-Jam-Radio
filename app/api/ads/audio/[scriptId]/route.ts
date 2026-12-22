@@ -37,11 +37,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ scriptI
   if (!claimed || durationMs > MAX_MS) {
     return Response.json({ error: "The spot is longer than 60 seconds. Shorten the script and mix again." }, { status: 400 });
   }
+  const editedAt = req.headers.get("x-edited") === "1" ? new Date() : null;
   await db.adAudio.upsert({
     where: { scriptId },
-    create: { scriptId, mime: "audio/mpeg", data, durationMs: claimed },
+    create: { scriptId, mime: "audio/mpeg", data, durationMs: claimed, editedAt },
     // A new mix is not the partner's until it is sent again.
-    update: { mime: "audio/mpeg", data, durationMs: claimed, createdAt: new Date(), releasedAt: null },
+    update: { mime: "audio/mpeg", data, durationMs: claimed, createdAt: new Date(), releasedAt: null, editedAt },
   });
   revalidatePath(`/ads/scripts/${scriptId}`);
   return Response.json({ ok: true, durationMs: claimed });

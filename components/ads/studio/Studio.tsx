@@ -19,6 +19,7 @@ import { SYLLABLES_PER_SECOND, syllables } from "@/lib/adLength";
 import { RATE, builtInMusic, db, encodeMp3 } from "../mixer";
 import { buildGraph, meterDb, prepareMix, renderMix, type Graph, type Prep } from "../engine";
 import { BroadcastMaster } from "../BroadcastMaster";
+import { WaveEditorPanel } from "../WaveEditor";
 import { Booth, type BoothPhase } from "./Booth";
 import { Console } from "./Console";
 import { Timeline, fmt } from "./Timeline";
@@ -51,7 +52,7 @@ export function Studio({
   tracks: { id: string; name: string; mood: string }[];
   tts: boolean;
   eleven: boolean;
-  exported: { seconds: number; at: number } | null;
+  exported: { seconds: number; at: number; edited?: boolean } | null;
   downloadName: string;
   initialNotes: SavedNotes | null;
   directorOn: boolean;
@@ -486,6 +487,7 @@ export function Studio({
   // ---------- export ----------
 
   async function exportMp3() {
+    if (exported?.edited && !window.confirm("A new export replaces the cuts you made in the waveform editor. Export anyway?")) return;
     setError(null);
     setExporting(true);
     stopPlayback();
@@ -567,6 +569,13 @@ export function Studio({
           disabled={!prep || phase !== "idle"}
           onBefore={() => stopPlayback()}
           getSource={async () => {
+            // A mix edited in the waveform editor is mastered as edited.
+            if (exported?.edited) {
+              const res = await fetch(`/api/ads/audio/${scriptId}?v=${exported.at}`);
+              if (!res.ok) throw new Error("Could not load the edited mix.");
+              const ac = new AudioContext({ sampleRate: 48000 });
+              try { return await ac.decodeAudioData(await res.arrayBuffer()); } finally { void ac.close(); }
+            }
             const p = prepRef.current;
             if (!p) throw new Error("The studio is still loading.");
             const missing = has.map((h, i) => (h ? -1 : i)).filter((i) => i >= 0);
@@ -603,7 +612,11 @@ export function Studio({
           <b className="text-white">{exported.seconds.toFixed(1)} s</b>
           <audio controls src={`/api/ads/audio/${scriptId}?v=${exported.at}`} className="h-9 min-w-0 flex-1" data-testid="saved-mix" />
           <a className="text-amber-400 underline" href={`/api/ads/audio/${scriptId}`} download={`${downloadName}.mp3`}>Download MP3</a>
+          {exported.edited && <span className="rounded bg-sky-900 px-2 py-0.5 text-[11px] text-sky-200">edited</span>}
         </div>
+      )}
+      {exported && (
+        <WaveEditorPanel scriptId={scriptId} version={exported.at} dark />
       )}
 
       <div className="grid gap-3 lg:grid-cols-[minmax(0,4fr)_minmax(0,7fr)]">

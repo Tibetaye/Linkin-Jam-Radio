@@ -266,6 +266,7 @@ model AdAudio {
   data       Bytes
   durationMs Int
   createdAt  DateTime @default(now())
+  editedAt   DateTime? // set when the mix was edited in the waveform editor (a new studio export clears it)
   releasedAt DateTime? // set when this exact mix is sent to the partner; a new export clears it until it is sent again
 }
 

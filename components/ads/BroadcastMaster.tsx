@@ -104,6 +104,10 @@ export function BroadcastMaster({
                 <dt className="opacity-70">Loudness range</dt><dd className={ok(r.lra <= 8)}>{r.lra.toFixed(1)} LU{r.lraBefore > 8 ? ` (was ${r.lraBefore.toFixed(1)})` : ""}</dd>
                 <dt className="opacity-70">Format</dt><dd>48 kHz · {r.seconds.toFixed(1)} s</dd>
               </dl>
+              <div>
+                <p className="mb-1 text-xs opacity-75">Listen to the master before you download it:</p>
+                <audio controls src={files.wav} className="h-9 w-full" data-testid="broadcast-listen" />
+              </div>
               <div className="flex flex-wrap gap-2">
                 <a className={dark ? "rounded bg-emerald-500 px-3 py-1.5 font-semibold text-slate-900" : "btn"} href={files.wav} download={`${name} - broadcast ${tag}.wav`} data-testid="broadcast-wav">⬇ WAV 24-bit (master)</a>
                 <a className={dark ? "rounded bg-slate-700 px-3 py-1.5 font-semibold text-white" : "btn-ghost"} href={files.mp3} download={`${name} - broadcast ${tag}.mp3`} data-testid="broadcast-mp3">⬇ MP3 320</a>

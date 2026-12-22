@@ -9,6 +9,7 @@ import { appUrl } from "@/lib/appUrl";
 import { Studio } from "@/components/ads/studio/Studio";
 import { UploadMix } from "@/components/ads/UploadMix";
 import { FileBroadcastMaster } from "@/components/ads/BroadcastMaster";
+import { WaveEditorPanel } from "@/components/ads/WaveEditor";
 import { readMixSettings } from "@/lib/mixSettings";
 import { directorConfigured, type SavedNotes } from "@/lib/ai/director";
 import { PrintButton } from "@/components/print/PrintButton";
@@ -39,7 +40,7 @@ export default async function ScriptPage({
     include: {
       brief: { include: { partner: true, files: { select: { name: true } } } },
       lineAudio: { select: { lineIndex: true, textHash: true } },
-      audio: { select: { durationMs: true, createdAt: true, releasedAt: true } },
+      audio: { select: { durationMs: true, createdAt: true, releasedAt: true, editedAt: true } },
     },
   });
   if (!s) notFound();
@@ -172,7 +173,7 @@ export default async function ScriptPage({
           tracks={sortedMusic}
           tts={ttsConfigured()}
           eleven={elevenConfigured()}
-          exported={s.audio ? { seconds: s.audio.durationMs / 1000, at: s.audio.createdAt.getTime() } : null}
+          exported={s.audio ? { seconds: s.audio.durationMs / 1000, at: s.audio.createdAt.getTime(), edited: Boolean(s.audio.editedAt) } : null}
           downloadName={`${s.brief.partner.name} - ${s.title}`}
           initialNotes={(s.directorNotes ?? null) as SavedNotes | null}
           directorOn={directorConfigured()}
@@ -276,6 +277,9 @@ export default async function ScriptPage({
             <audio className="min-w-0 flex-1" controls preload="none" src={`/api/ads/audio/${s.id}?v=${s.audio.createdAt.getTime()}`} />
             <FileBroadcastMaster scriptId={s.id} name={`${s.brief.partner.name} - ${s.title}`} version={s.audio.createdAt.getTime()} />
           </div>
+        )}
+        {lines.length === 0 && s.audio && (
+          <WaveEditorPanel scriptId={s.id} version={s.audio.createdAt.getTime()} />
         )}
       </section>
 
