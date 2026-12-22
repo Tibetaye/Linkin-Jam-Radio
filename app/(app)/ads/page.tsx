@@ -26,7 +26,7 @@ export default async function AdsPage({ searchParams }: { searchParams: Promise<
       <PageHeader
         title="Ad studio"
         am="የማስታወቂያ ስቱዲዮ"
-        action={<Link className="btn" href="/ads/new">Upload partner information</Link>}
+        action={<div className="flex flex-wrap gap-2"><Link className="btn-ghost" href="/ads/new#audio">Upload a finished audio ad</Link><Link className="btn" href="/ads/new">Upload partner information</Link></div>}
       />
       <Notice err={err} msg={msg} />
       {testMode && (

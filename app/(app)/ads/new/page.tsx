@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { PageHeader } from "@/components/ui";
 import { SubmitButton } from "@/components/ads/SubmitButton";
 import { aiConfigured } from "@/lib/ai/scriptWriter";
-import { createBrief } from "../actions";
+import { createBrief, createFromAudio } from "../actions";
 import { Notice } from "../status";
 
 export const dynamic = "force-dynamic";
@@ -77,6 +77,31 @@ export default async function NewBriefPage({ searchParams }: { searchParams: Pro
         <SubmitButton pending="Reading the material and writing the script… (1–2 minutes)" disabled={!aiConfigured()}>
           Upload, extract the key facts and write the 1-minute script
         </SubmitButton>
+      </form>
+
+      <form id="audio" action={createFromAudio} className="card scroll-mt-4 space-y-4">
+        <div>
+          <h2 className="font-semibold">Already have a finished audio ad? / የተዘጋጀ ማስታወቂያ</h2>
+          <p className="text-sm text-slate-600">For an earlier 1-minute mix or one made elsewhere: no script or recording needed. Choose the partner and a name, then upload the file on the next page.</p>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <label className="block">
+            <span className="label">Partner</span>
+            <select name="partnerId" className="input" defaultValue={partner ?? ""}>
+              <option value="">New partner (type the name →)</option>
+              {partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </label>
+          <label className="block">
+            <span className="label">New partner name</span>
+            <input name="newPartner" className="input" placeholder="Only if not in the list" />
+          </label>
+          <label className="block">
+            <span className="label">Ad name</span>
+            <input name="title" className="input" placeholder="e.g. Holiday offer 2025" />
+          </label>
+        </div>
+        <SubmitButton pending="Opening…">Next: upload the audio file</SubmitButton>
       </form>
     </div>
   );

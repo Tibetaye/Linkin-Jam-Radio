@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { db } from "@/lib/db";
 import { COMPANY } from "@/lib/company";
+import { partnerMayHear } from "@/lib/sharedAd";
 import { approve, requestChanges } from "./actions";
 
 export const dynamic = "force-dynamic";
@@ -25,6 +26,7 @@ export default async function ApprovePage({
   });
   if (!s || s.status === "DRAFT") notFound();
   const lines = s.lines as Line[];
+  const hear = s.audio && (await partnerMayHear(s.id));
 
   return (
     <main className="mx-auto max-w-2xl space-y-6 p-4 md:p-8">
@@ -41,7 +43,7 @@ export default async function ApprovePage({
           <h1 className="text-xl font-bold">{s.brief.title}</h1>
           <p className="text-sm text-brand-dark">ማስታወቂያዎን ያዳምጡና ያጽድቁ · Listen and approve your ad</p>
         </div>
-        {s.audio && (
+        {hear && s.audio && (
           <div>
             <audio controls src={`/api/approve/${token}/audio`} className="w-full" />
             <p className="mt-1 text-xs text-slate-500">Length {(s.audio.durationMs / 1000).toFixed(0)} seconds</p>

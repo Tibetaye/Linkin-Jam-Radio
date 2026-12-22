@@ -264,6 +264,7 @@ model AdAudio {
   data       Bytes
   durationMs Int
   createdAt  DateTime @default(now())
+  releasedAt DateTime? // set when this exact mix is sent to the partner; a new export clears it until it is sent again
 }
 
 // Voices available for ads. kind: CLONED (your voice actors, with consent) | STOCK

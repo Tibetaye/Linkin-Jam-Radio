@@ -2,6 +2,7 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/lib/db";
 import { currentPartnerUser, currentStaff } from "@/lib/auth";
 import { audioResponse, unauthorized } from "@/lib/audioResponse";
+import { partnerMayHear } from "@/lib/sharedAd";
 
 // The mixer encodes MP3 at a constant 192 kbps, so the size gives the length.
 const KBPS = 192;
@@ -10,11 +11,11 @@ const MAX_MS = 60_000;
 export async function GET(_req: Request, { params }: { params: Promise<{ scriptId: string }> }) {
   const { scriptId } = await params;
   if (!(await currentStaff())) {
-    // A signed-in partner may play their own company's ads only.
+    // A signed-in partner may play only their own company's final mix, the one the company sent them.
     const partner = await currentPartnerUser();
     if (!partner) return unauthorized();
     const owner = await db.adScript.findUnique({ where: { id: scriptId }, select: { brief: { select: { partnerId: true } } } });
-    if (owner?.brief.partnerId !== partner.partnerId) return new Response("Not found", { status: 404 });
+    if (owner?.brief.partnerId !== partner.partnerId || !(await partnerMayHear(scriptId))) return new Response("Not found", { status: 404 });
   }
   const a = await db.adAudio.findUnique({ where: { scriptId } });
   if (!a) return new Response("Not found", { status: 404 });
@@ -39,7 +40,8 @@ export async function POST(req: Request, { params }: { params: Promise<{ scriptI
   await db.adAudio.upsert({
     where: { scriptId },
     create: { scriptId, mime: "audio/mpeg", data, durationMs: claimed },
-    update: { mime: "audio/mpeg", data, durationMs: claimed, createdAt: new Date() },
+    // A new mix is not the partner's until it is sent again.
+    update: { mime: "audio/mpeg", data, durationMs: claimed, createdAt: new Date(), releasedAt: null },
   });
   revalidatePath(`/ads/scripts/${scriptId}`);
   return Response.json({ ok: true, durationMs: claimed });

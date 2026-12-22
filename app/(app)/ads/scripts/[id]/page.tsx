@@ -7,6 +7,7 @@ import type { CompanyFactsT } from "@/lib/ai/scriptWriter";
 import { SPEECH_MAX_SECONDS, SPEECH_MIN_SECONDS, speechSeconds, spokenWords } from "@/lib/adLength";
 import { appUrl } from "@/lib/appUrl";
 import { Studio } from "@/components/ads/studio/Studio";
+import { UploadMix } from "@/components/ads/UploadMix";
 import { readMixSettings } from "@/lib/mixSettings";
 import { directorConfigured, type SavedNotes } from "@/lib/ai/director";
 import { PrintButton } from "@/components/print/PrintButton";
@@ -37,7 +38,7 @@ export default async function ScriptPage({
     include: {
       brief: { include: { partner: true, files: { select: { name: true } } } },
       lineAudio: { select: { lineIndex: true, textHash: true } },
-      audio: { select: { durationMs: true, createdAt: true } },
+      audio: { select: { durationMs: true, createdAt: true, releasedAt: true } },
     },
   });
   if (!s) notFound();
@@ -56,6 +57,7 @@ export default async function ScriptPage({
   const musicChoice = s.musicId ?? "";
   const sortedMusic = [...music].sort((a, b) => Number(b.mood === s.musicMood) - Number(a.mood === s.musicMood));
   const approvalLink = `${await appUrl()}/approve/${s.approvalToken}`;
+  const newMix = Boolean(s.audio && !s.audio.releasedAt); // exported or uploaded since it was last sent
 
   return (
     <div className="max-w-5xl space-y-6">
@@ -70,6 +72,7 @@ export default async function ScriptPage({
         {s.musicMood && <Badge>Music mood: {s.musicMood}</Badge>}
       </div>
       <Notice err={err} msg={msg} />
+      {lines.length > 0 && (
       <form action={rewriteFromSaved} className="no-print flex flex-wrap items-center gap-2" data-testid="rewrite">
         <input type="hidden" name="id" value={s.briefId} />
         <input type="hidden" name="fromScript" value={s.id} />
@@ -82,6 +85,7 @@ export default async function ScriptPage({
           title={`Uses the material already uploaded${s.brief.files.length ? `: ${s.brief.files.map((f) => f.name).join(", ")}` : ""}. Keeps the voices, music and mixer settings.`}
         />
       </form>
+      )}
       {s.status === "CHANGES" && s.feedback && (
         <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700"><b>The partner asked for changes:</b> {s.feedback}</p>
       )}
@@ -107,6 +111,8 @@ export default async function ScriptPage({
         </section>
       )}
 
+      {lines.length > 0 && (
+        <>
       <section className="card space-y-4">
         <h2 className="font-semibold">Production script · 1 minute</h2>
         {characters.length > 0 && (
@@ -255,6 +261,18 @@ export default async function ScriptPage({
       </form>
       </details>
 
+        </>
+      )}
+
+      <section id="upload" className="no-print card scroll-mt-4 space-y-2">
+        <h2 className="font-semibold">{lines.length ? "Or upload a finished audio ad" : "The finished audio ad"}</h2>
+        <p className="text-sm text-slate-600">
+          Already have a 1-minute mix made elsewhere, or an earlier one? Upload it here (MP3, M4A, WAV, at most 60 seconds). It becomes this ad&apos;s final mix{lines.length ? " in place of the studio export" : ""}.
+        </p>
+        <UploadMix scriptId={s.id} hasMix={Boolean(s.audio)} />
+        {lines.length === 0 && s.audio && <audio className="w-full" controls preload="none" src={`/api/ads/audio/${s.id}?v=${s.audio.createdAt.getTime()}`} />}
+      </section>
+
       <section className="no-print card space-y-3">
         <h2 className="font-semibold">Partner approval</h2>
         <p className="text-sm text-slate-600">
@@ -263,8 +281,8 @@ export default async function ScriptPage({
         <div className="flex flex-wrap items-center gap-3">
           <form action={sendForApproval}>
             <input type="hidden" name="id" value={s.id} />
-            <button className="btn" disabled={s.status === "APPROVED"}>
-              {s.status === "SENT" ? "Send the link again" : "Send for approval"}
+            <button className="btn" disabled={s.status === "APPROVED" && !newMix}>
+              {newMix && s.status !== "DRAFT" ? "Send the new mix to the partner" : s.status === "SENT" ? "Send the link again" : "Send for approval"}
             </button>
           </form>
           {s.status !== "APPROVED" && (
@@ -274,6 +292,13 @@ export default async function ScriptPage({
             </form>
           )}
         </div>
+        <p className="text-sm text-slate-600">
+          {!s.audio
+            ? "The partner hears nothing yet: export the mix in the studio first."
+            : s.audio.releasedAt
+              ? `The partner can play only this final mix, sent ${s.audio.releasedAt.toISOString().slice(0, 10)}. Drafts, takes and voice lines stay private.`
+              : "This mix is private. The partner hears it only after you send it."}
+        </p>
         {s.status !== "DRAFT" && <p className="break-all text-xs text-slate-500">Approval link: {approvalLink}</p>}
         {s.status === "APPROVED" && (
           <p className="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-700">

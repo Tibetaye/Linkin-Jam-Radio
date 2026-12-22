@@ -33,6 +33,24 @@ function str(fd: FormData, key: string) {
 }
 
 // "Upload partner information": saves the material and writes the production script straight away.
+// A finished audio ad made elsewhere: no script to write or record, just the partner and a name.
+// The audio itself is uploaded on the next page, in the browser.
+export async function createFromAudio(fd: FormData) {
+  await requireStaff();
+  let partnerId = String(fd.get("partnerId") ?? "");
+  const newName = str(fd, "newPartner");
+  if (newName) partnerId = (await db.partner.create({ data: { name: newName } })).id;
+  if (!partnerId) redirect(`/ads/new?err=Choose+a+partner+or+type+a+new+partner+name#audio`);
+  const title = str(fd, "title") ?? "Radio ad";
+  const brief = await db.adBrief.create({
+    data: { partnerId, title, message: "A finished audio ad, uploaded.", style: "NARRATED" },
+  });
+  const script = await db.adScript.create({
+    data: { briefId: brief.id, option: 1, title, style: "UPLOADED", characters: [], lines: [], estSeconds: 0, summaryEn: "Finished audio uploaded (made outside the studio)." },
+  });
+  redirect(`/ads/scripts/${script.id}?msg=${encodeURIComponent("Now upload the audio file.")}#upload`);
+}
+
 export async function createBrief(fd: FormData) {
   await requireStaff();
   const files = fd.getAll("files").filter((f): f is File => f instanceof File && f.size > 0);
@@ -276,8 +294,10 @@ export async function sendForApproval(fd: FormData) {
   const script = await db.adScript.update({
     where: { id },
     data: { status: "SENT", feedback: null },
-    include: { brief: { include: { partner: true } }, audio: true },
+    include: { brief: { include: { partner: true } }, audio: { select: { id: true } } },
   });
+  // This exact mix becomes the one audio the partner can play.
+  await db.adAudio.updateMany({ where: { scriptId: id }, data: { releasedAt: new Date() } });
   const link = `${await appUrl()}/approve/${script.approvalToken}`;
   await queuePartnerMessage(
     script.brief.partnerId,
@@ -291,6 +311,7 @@ export async function markApproved(fd: FormData) {
   await requireStaff();
   const id = String(fd.get("id"));
   await db.adScript.update({ where: { id }, data: { status: "APPROVED" } });
+  await db.adAudio.updateMany({ where: { scriptId: id, releasedAt: null }, data: { releasedAt: new Date() } });
   redirect(`/ads/scripts/${id}?msg=Marked+approved`);
 }
 

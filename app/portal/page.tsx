@@ -30,10 +30,12 @@ export default async function PortalHome({ searchParams }: { searchParams: Promi
       where: { partnerId },
       orderBy: { createdAt: "desc" },
       include: {
+        // Only the newest version the company sent; drafts and earlier versions stay private.
         scripts: {
+          where: { status: { not: "DRAFT" } },
           orderBy: { createdAt: "desc" },
           take: 1,
-          select: { id: true, title: true, status: true, lines: true, approvalToken: true, feedback: true, audio: { select: { durationMs: true } } },
+          select: { id: true, title: true, status: true, lines: true, approvalToken: true, feedback: true, audio: { select: { durationMs: true, releasedAt: true } } },
         },
       },
     }),
@@ -94,8 +96,8 @@ export default async function PortalHome({ searchParams }: { searchParams: Promi
                     <p className="font-medium">{s?.title || b.title}</p>
                     <Badge tone={st.tone}>{st.label}</Badge>
                   </div>
-                  {s?.audio && (
-                    <audio className="mt-3 w-full" controls preload="none" src={`/api/ads/audio/${s.id}`} />
+                  {s?.audio?.releasedAt && (
+                    <audio className="mt-3 w-full" controls preload="none" src={`/api/ads/audio/${s.id}?v=${s.audio.releasedAt.getTime()}`} />
                   )}
                   {s && lines.length > 0 && (
                     <details className="mt-2 text-sm">
